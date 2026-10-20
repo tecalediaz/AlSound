@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>AlSound</string>
+	<!-- 沒有宣告語言的話，macOS 會把整個 App 當成單一語言，
+	     系統偏好的語言不會被納入比對，Bundle.module 一律回退到開發語言。 -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>es</string>
+		<string>zh-Hant</string>
+		<string>en</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>AlSound</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.tecalediaz.alsound</string>
+	<key>CFBundleExecutable</key>
+	<string>AlSound</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<!-- 只在選單列出現，不進 Dock、不佔用 App 切換器。 -->
+	<key>LSUIElement</key>
+	<true/>
+	<!-- Core Audio process tap 需要這把鑰匙，否則系統連授權提示都不會跳，直接餵靜音。 -->
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>AlSound necesita capturar el audio de otras apps para ajustar su volumen y dirigirlas a distintas salidas.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AlSound necesita acceso al audio para dirigir el sonido de cada app.</string>
+</dict>
+</plist>
