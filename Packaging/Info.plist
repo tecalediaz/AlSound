@@ -20,12 +20,14 @@
 	<string>com.tecalediaz.alsound</string>
 	<key>CFBundleExecutable</key>
 	<string>AlSound</string>
+	<key>CFBundleIconFile</key>
+	<string>AlSound.icns</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<!-- 只在選單列出現，不進 Dock、不佔用 App 切換器。 -->

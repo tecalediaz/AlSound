@@ -7,6 +7,8 @@ struct RouterPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            brandHeader
+            Divider()
             SystemOutputSection()
             Divider()
             appList
@@ -16,6 +18,18 @@ struct RouterPanel: View {
         // 寬度跟著內容走，但夾在上下限之間：App 名稱長度差異很大，
         // 完全放任會讓面板寬到荒謬；完全寫死則會在裝置多時把分段控制擠扁。
         .frame(minWidth: 380, idealWidth: 420, maxWidth: 560)
+    }
+
+    private var brandHeader: some View {
+        HStack(spacing: 10) {
+            BrandMark(size: 24)
+            Text("AlSound")
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(0.035))
     }
 
     private var appList: some View {
@@ -75,7 +89,8 @@ struct RouterPanel: View {
 
     private var controlRow: some View {
         // 明確指定間距，不吃系統預設值——那個值在不同 macOS 版本可能不一樣。
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            BrandMark(size: 14)
             Toggle(isOn: Binding(
                 get: { loginItem.state.isOn },
                 set: { _ in loginItem.toggle() }
@@ -89,18 +104,23 @@ struct RouterPanel: View {
             Button {
                 manager.showsSystemProcesses.toggle()
             } label: {
-                Image(systemName: manager.showsSystemProcesses ? "ellipsis.circle.fill" : "ellipsis.circle")
+                Image(systemName: manager.showsSystemProcesses ? "rectangle.compress.vertical" : "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 25, height: 21)
+                    .background(Color.primary.opacity(manager.showsSystemProcesses ? 0.14 : 0.06), in: Capsule())
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(manager.showsSystemProcesses ? Color.accentColor : Color.secondary)
+            .buttonStyle(.plain)
+            .foregroundStyle(manager.showsSystemProcesses ? Color.primary : Color.secondary)
             .help(L("systemProcesses.toggleHelp"))
 
             Button {
                 NSApplication.shared.terminate(nil)
             } label: {
                 Image(systemName: "power")
+                    .frame(width: 25, height: 21)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .help(L("app.quit"))
         }
     }
@@ -116,7 +136,7 @@ private struct SystemOutputSection: View {
         // 視覺上就該是同一種東西，而不是一個樣式不同的標題列。
         HStack(spacing: 10) {
             // 用電腦而不是喇叭：這一列講的是「整台機器的輸出」。
-            Image(systemName: "desktopcomputer")
+            Image(systemName: "hifispeaker.fill")
                 .frame(width: 24, height: 24)
                 .foregroundStyle(.secondary)
 
@@ -128,24 +148,16 @@ private struct SystemOutputSection: View {
 
             // 跟每個 App 那一列用同一種控制項。系統輸出一定有指定裝置，
             // 所以沒有「自動」那一段。
-            Picker("", selection: Binding(
-                get: { manager.defaultOutput?.uid },
-                set: { uid in
-                    guard let uid,
-                          let device = manager.outputDevices.first(where: { $0.uid == uid })
-                    else { return }
-                    manager.setSystemDefaultOutput(device)
-                }
-            )) {
-                ForEach(manager.outputDevices) { device in
-                    Image(systemName: DeviceIcon.symbol(for: device))
-                        .help(device.name)
-                        .tag(String?.some(device.uid))
-                }
+            RouteSelector(
+                devices: manager.outputDevices,
+                selectedUID: manager.defaultOutput?.uid,
+                includesAutomatic: false
+            ) { uid in
+                guard let uid,
+                      let device = manager.outputDevices.first(where: { $0.uid == uid })
+                else { return }
+                manager.setSystemDefaultOutput(device)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -209,22 +221,13 @@ private struct AppRow: View {
                     }
                     // 分段控制：第一段是「自動」（跟隨系統），其餘每個輸出裝置一段。
                     // 只放圖示是因為裝置名稱動輒十來個字，四五個名稱擺不進這個寬度。
-                    Picker("", selection: Binding(
-                        get: { app.settings.outputDeviceUID },
-                        set: { manager.setOutputDevice($0, forKey: app.key) }
-                    )) {
-                        Text(L("route.auto"))
-                            .help(L("route.followSystem"))
-                            .tag(String?.none)
-                        ForEach(manager.outputDevices) { device in
-                            Image(systemName: DeviceIcon.symbol(for: device))
-                                .help(device.name)
-                                .tag(String?.some(device.uid))
-                        }
+                    RouteSelector(
+                        devices: manager.outputDevices,
+                        selectedUID: app.settings.outputDeviceUID,
+                        includesAutomatic: true
+                    ) { uid in
+                        manager.setOutputDevice(uid, forKey: app.key)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
                 }
 
                 VolumeControl(
