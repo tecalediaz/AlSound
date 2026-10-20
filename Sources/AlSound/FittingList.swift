@@ -1,15 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Keep one scroll container while the list grows and shrinks. Replacing a
-/// plain view with a ScrollView when showing system processes causes the
-/// MenuBarExtra window to keep the expanded layout after collapsing again.
+/// Keep the viewport height stable when toggling system processes. MenuBarExtra
+/// does not reliably shrink its window after the scroll content gets shorter.
 struct FittingList<Content: View>: View {
-    private let estimatedHeight: CGFloat
+    private let resetToken: Bool
     private let content: Content
 
-    init(estimatedHeight: CGFloat, @ViewBuilder content: () -> Content) {
-        self.estimatedHeight = estimatedHeight
+    init(resetToken: Bool, @ViewBuilder content: () -> Content) {
+        self.resetToken = resetToken
         self.content = content()
     }
 
@@ -23,6 +22,7 @@ struct FittingList<Content: View>: View {
         ScrollView {
             content
         }
-        .frame(height: min(estimatedHeight, capHeight))
+        .id(resetToken)
+        .frame(height: min(7 * 68, capHeight))
     }
 }
