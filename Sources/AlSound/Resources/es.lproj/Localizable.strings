@@ -1,0 +1,15 @@
+"systemOutput.title" = "Salida del sistema";
+"route.followSystem" = "Seguir salida del sistema";
+"list.empty" = "No se encontraron aplicaciones con audio";
+"row.notRunning" = "No está abierta";
+"row.playing" = "Reproduciendo";
+"row.helperProcesses" = "Esta app tiene %d procesos de audio; el ajuste se aplica a todos";
+"route.reset" = "Restablecer esta app";
+"route.forget" = "Olvidar este ajuste";
+"loginItem.launchAtLogin" = "Abrir al iniciar sesión";
+"loginItem.needsApproval" = "Requiere aprobación en Configuración del Sistema";
+"loginItem.failed" = "No se pudo cambiar el inicio automático: %@";
+"systemProcesses.toggleHelp" = "Mostrar u ocultar procesos de audio del sistema";
+"app.quit" = "Salir";
+"route.auto" = "Auto";
+"device.offline" = "La salida elegida no está disponible; se usa la salida del sistema hasta que vuelva.";
