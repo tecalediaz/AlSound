@@ -4,7 +4,7 @@ App de barra de menús para macOS que permite elegir la salida del sistema y aju
 
 ## Uso
 
-1. Abrí `AlSound.app` y pulsá el icono de controles de audio de la barra de menús.
+1. Abrí `AlSound.app` y pulsá el isotipo de AlSound en la barra de menús.
 2. Elegí la salida del sistema en la fila superior. En cada app, usá el deslizador para el volumen, el botón de silencio y los iconos de salida para dirigir su audio.
 3. Al crear la primera ruta, aceptá el permiso de captura de audio del sistema. Si no aparece o el audio queda mudo, abrí Configuración del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema, activá AlSound y volvé a abrir la app.
 4. En el pie del panel podés activar el inicio de sesión o salir. Un clic derecho sobre una app permite restablecer su ruta.
@@ -25,6 +25,10 @@ bash Packaging/build-app.sh
 ```
 
 El paquete resultante está en `build/AlSound.app`. La firma local ad hoc puede hacer que macOS pida el permiso otra vez al recompilar. No hay dependencias de terceros en tiempo de ejecución ni se instala un controlador HAL.
+
+## Identidad visual
+
+Los SVG originales entregados por el autor están en `Brand/`. El isotipo se usa en el icono de la app, la barra de menús y el panel. La interfaz utiliza una variante clara u oscura según el aspecto de macOS. El logotipo escrito requiere la fuente Tosh A, que no está incluida en los archivos; por eso el panel muestra el nombre con tipografía del sistema. Las imágenes de ejecución se generan con `Packaging/generate-brand-assets.swift` a partir de las curvas del isotipo.
 
 ## Origen
 

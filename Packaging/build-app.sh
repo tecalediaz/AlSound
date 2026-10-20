@@ -17,6 +17,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/AlSound" "$APP/Contents/MacOS/AlSound"
 cp Packaging/Info.plist "$APP/Contents/Info.plist"
+cp Packaging/AlSound.icns "$APP/Contents/Resources/AlSound.icns"
 cp LICENSE NOTICE.md "$APP/Contents/Resources/"
 
 for bundle in "$BIN_DIR"/*.bundle; do
