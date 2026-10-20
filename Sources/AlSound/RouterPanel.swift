@@ -32,8 +32,7 @@ struct RouterPanel: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
             } else {
-                // 每列約 68pt：名稱與音量兩行加上下 padding。
-                FittingList(estimatedHeight: CGFloat(manager.apps.count) * 68) {
+                FittingList(resetToken: manager.showsSystemProcesses) {
                     // 用 VStack 而非 LazyVStack：清單頂多幾十列，不需要延遲載入，
                     // 而且延遲建立的子視圖會讓視窗算不出正確高度。
                     VStack(spacing: 0) {
