@@ -18,3 +18,8 @@
 "app.quit" = "結束";
 "route.auto" = "自動";
 "device.offline" = "選定的輸出裝置目前不在線上，暫時使用系統輸出。裝置接回來後會自動恢復。";
+
+/* Errors */
+"error.routeFailed" = "無法導向「%@」的音訊。";
+"error.routeStart" = "無法建立音訊路由。";
+"error.defaultDeviceFailed" = "無法將系統輸出切換到「%@」。";

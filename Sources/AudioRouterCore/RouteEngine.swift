@@ -119,11 +119,14 @@ public final class RouteEngine {
         public var tapFormat: String
         public var outputFormat: String
         public var inputBufferOffset: Int
+        /// Streams de entrada del propio dispositivo de salida que el IOProc dejó apagados.
+        public var disabledDeviceInputStreams: Int
     }
 
     public private(set) var tapFormatSummary = "—"
     public private(set) var outputFormatSummary = "—"
     public private(set) var inputBufferOffset = 0
+    public private(set) var disabledDeviceInputStreams = 0
 
     public var diagnostics: Diagnostics {
         let p = parameters.pointee
@@ -137,7 +140,8 @@ public final class RouteEngine {
             bailReason: Int(p.bailReason),
             tapFormat: tapFormatSummary,
             outputFormat: outputFormatSummary,
-            inputBufferOffset: inputBufferOffset
+            inputBufferOffset: inputBufferOffset,
+            disabledDeviceInputStreams: disabledDeviceInputStreams
         )
     }
 
@@ -279,7 +283,70 @@ public final class RouteEngine {
             AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, ioQueue, block)
         }
         ioProcID = procID
+        if let procID {
+            disabledDeviceInputStreams = disableDeviceInputStreams(for: procID)
+        }
         try checked("啟動聚合裝置") { AudioDeviceStart(aggregateID, procID) }
+    }
+
+    /// Apaga, para nuestro IOProc, los streams de entrada que aporta el propio dispositivo de salida.
+    ///
+    /// Si el dispositivo es dúplex (AirPods, auriculares Bluetooth, interfaces USB), el agregado
+    /// expone su micrófono antes que el tap. Solo leemos el tap, pero mientras esos streams
+    /// estén activos el HAL abre el micrófono: aparece el indicador naranja y, en Bluetooth,
+    /// el dispositivo pasa al perfil de llamada (mono, baja calidad).
+    ///
+    /// Los streams apagados siguen en el AudioBufferList con `mData` NULL, así que
+    /// `inputBufferOffset` sigue siendo válido. Si algo falla, se deja todo como estaba:
+    /// la ruta funciona igual, solo que con el micrófono abierto.
+    /// - Returns: cuántos streams se apagaron.
+    private func disableDeviceInputStreams(for procID: AudioDeviceIOProcID) -> Int {
+        guard let outputID = AudioDevices.objectID(forUID: outputDeviceUID) else { return 0 }
+        let deviceStreams = ((try? outputID.readArray(
+            kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput, as: AudioObjectID.self
+        )) ?? []).count
+        let aggregateStreams = ((try? aggregateID.readArray(
+            kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput, as: AudioObjectID.self
+        )) ?? []).count
+        // Tiene que quedar al menos el stream del tap encendido.
+        guard deviceStreams > 0, aggregateStreams > deviceStreams else { return 0 }
+
+        let flags = (0..<aggregateStreams).map { UInt32($0 < deviceStreams ? 0 : 1) }
+        var addr = AudioObjectID.address(kAudioDevicePropertyIOProcStreamUsage, kAudioObjectPropertyScopeInput)
+        let status = Self.withStreamUsage(procID: procID, flags: flags) { pointer, size in
+            AudioObjectSetPropertyData(aggregateID, &addr, 0, nil, size, pointer)
+        }
+        return status == noErr ? deviceStreams : 0
+    }
+
+    /// Arma un `AudioHardwareIOProcStreamUsage` de largo variable (el array `mStreamIsOn`
+    /// tiene tantos elementos como streams) y se lo pasa a `body` junto con su tamaño.
+    static func withStreamUsage<R>(
+        procID: AudioDeviceIOProcID,
+        flags: [UInt32],
+        _ body: (UnsafeRawPointer, UInt32) -> R
+    ) -> R {
+        let procOffset = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mIOProc)!
+        let countOffset = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mNumberStreams)!
+        let flagsOffset = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mStreamIsOn)!
+        let size = max(
+            MemoryLayout<AudioHardwareIOProcStreamUsage>.size,
+            flagsOffset + MemoryLayout<UInt32>.stride * flags.count
+        )
+        let raw = UnsafeMutableRawPointer.allocate(
+            byteCount: size, alignment: MemoryLayout<AudioHardwareIOProcStreamUsage>.alignment
+        )
+        defer { raw.deallocate() }
+        raw.initializeMemory(as: UInt8.self, repeating: 0, count: size)
+        raw.storeBytes(
+            of: unsafeBitCast(procID, to: UnsafeMutableRawPointer.self),
+            toByteOffset: procOffset, as: UnsafeMutableRawPointer.self
+        )
+        raw.storeBytes(of: UInt32(flags.count), toByteOffset: countOffset, as: UInt32.self)
+        for (index, flag) in flags.enumerated() {
+            raw.storeBytes(of: flag, toByteOffset: flagsOffset + index * MemoryLayout<UInt32>.stride, as: UInt32.self)
+        }
+        return body(UnsafeRawPointer(raw), UInt32(size))
     }
 
     private func aggregateOutputFormat() throws -> AudioStreamBasicDescription {
@@ -300,7 +367,7 @@ public final class RouteEngine {
     // MARK: - 即時渲染
 
     /// 在即時執行緒上跑：不得配置記憶體、不得取鎖、不得呼叫 Objective-C。
-    private static func render(
+    static func render(
         input: UnsafePointer<AudioBufferList>,
         inputFormat: AudioStreamBasicDescription,
         inputBufferOffset: Int,
@@ -390,17 +457,25 @@ public final class RouteEngine {
             return
         }
 
+        // Una salida mono recibe la mezcla L+R; si no, se perdería todo lo que va solo por la derecha.
+        let downmixToMono = outputChannels == 1 && inputChannels >= 2
+
         for channel in 0..<outputChannels {
             // 輸出聲道多於輸入時循環對應（例如立體聲來源送到 4 聲道介面）。
             let sourceChannel = channel % inputChannels
             var gain = volume
-            // 左右平衡只作用在前兩個聲道。
-            if channel == 0, balance > 0 { gain *= (1 - balance) }
-            if channel == 1, balance < 0 { gain *= (1 + balance) }
+            // 左右平衡只作用在前兩個聲道（en mono no hay lados que balancear）。
+            if outputChannels >= 2 {
+                if channel == 0, balance > 0 { gain *= (1 - balance) }
+                if channel == 1, balance < 0 { gain *= (1 + balance) }
+            }
 
             var channelPeak: Float32 = 0
             for frame in 0..<frames {
-                let value = readSample(channel: sourceChannel, frame: frame) * gain
+                let sample = downmixToMono
+                    ? (readSample(channel: 0, frame: frame) + readSample(channel: 1, frame: frame)) * 0.5
+                    : readSample(channel: sourceChannel, frame: frame)
+                let value = sample * gain
                 // 峰值量測用截斷「之前」的值，電平表才能顯示出確實過載了。
                 let magnitude = abs(value)
                 if magnitude > channelPeak { channelPeak = magnitude }

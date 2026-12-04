@@ -21,6 +21,11 @@ public struct CoreAudioError: LocalizedError, CustomStringConvertible {
         return "\(operation) 失敗：\(status)"
     }
 
+    /// Código del error sin texto traducible ('nope', -50…), para mostrar junto a un mensaje localizado.
+    public var codeDescription: String {
+        Self.fourCharCode(status).map { "'\($0)'" } ?? "\(status)"
+    }
+
     private static func fourCharCode(_ status: OSStatus) -> String? {
         let value = UInt32(bitPattern: status)
         let bytes = [

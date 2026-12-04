@@ -119,7 +119,7 @@ public enum AudioProcesses {
 
         for process in processes {
             let owner = resolveOwner(process.pid)
-            let key = owner?.bundleID ?? process.bundleID ?? "pid:\(process.pid)"
+            let key = owner?.bundleID ?? process.bundleID ?? processScopedKeyPrefix + "\(process.pid)"
             buckets[key, default: []].append(process)
             if owners[key] == nil { owners[key] = owner }
         }
@@ -142,6 +142,13 @@ public enum AudioProcesses {
             if lhs.isSystemProcess != rhs.isSystemProcess { return !lhs.isSystemProcess }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
+    }
+
+    /// Prefijo de las claves de grupos sin bundle ID, que solo valen mientras vive ese PID.
+    static let processScopedKeyPrefix = "pid:"
+
+    static func isProcessScopedKey(_ key: String) -> Bool {
+        key.hasPrefix(processScopedKeyPrefix)
     }
 
     public static func group(key: String) -> AudioProcessGroup? {
