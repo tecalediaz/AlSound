@@ -32,6 +32,25 @@ public struct RouteSettings: Codable, Hashable, Sendable {
     }
 }
 
+/// Error de una ruta. Solo lleva datos estructurados: el texto lo arma la UI según el idioma.
+public struct RouteError: Hashable, Sendable {
+    /// Código de Core Audio legible ('nope', -50…); nil si el error no vino de Core Audio.
+    public let code: String?
+    /// Detalle técnico sin traducir. Solo va al archivo de diagnóstico.
+    public let detail: String
+
+    public init(_ error: Error) {
+        code = (error as? CoreAudioError)?.codeDescription
+        detail = "\(error)"
+    }
+}
+
+/// El último error que la UI muestra en el pie del panel.
+public enum ManagerError: Hashable, Sendable {
+    case routeFailed(appName: String, RouteError)
+    case defaultDeviceFailed(deviceName: String, RouteError)
+}
+
 /// 一個播放源在 UI 上的完整狀態。
 public struct RoutedApp: Identifiable, Hashable, Sendable {
     public let key: String
@@ -40,8 +59,8 @@ public struct RoutedApp: Identifiable, Hashable, Sendable {
     public var settings: RouteSettings
     /// 這條路由目前是否真的有 tap 在跑。
     public let isActive: Bool
-    /// 建立失敗時的訊息。
-    public let error: String?
+    /// 建立失敗時的錯誤。
+    public let error: RouteError?
     /// 引擎正在背景建立中。
     public let isStarting: Bool
     /// 指定的輸出裝置目前不在線上。設定會留著，裝置回來就自動恢復。
@@ -66,7 +85,9 @@ public final class RouterManager: ObservableObject {
     @Published public private(set) var inputDevices: [AudioDevice] = []
     @Published public private(set) var defaultOutput: AudioDevice?
     @Published public private(set) var defaultInput: AudioDevice?
-    @Published public var lastError: String?
+    @Published public private(set) var lastError: ManagerError?
+    /// Ruta a la que pertenece `lastError`; nil si el error no es de una ruta.
+    private var lastErrorRouteKey: String?
 
     /// 是否把系統守護程序（CoreSpeech、audiomxd…）也列出來。
     /// 預設關閉：機器上通常有三十幾個這種行程，全開會把真正的 App 淹掉。
@@ -81,7 +102,7 @@ public final class RouterManager: ObservableObject {
 
     private var settings: [String: RouteSettings] = [:]
     private var engines: [String: RouteEngine] = [:]
-    private var engineErrors: [String: String] = [:]
+    private var engineErrors: [String: RouteError] = [:]
     /// 每個引擎目前實際綁定的輸出裝置與行程，用來判斷是否需要重建。
     private var engineTargets: [String: (deviceUID: String, processIDs: [AudioObjectID])] = [:]
     /// 建立失敗過的組合。同樣的組合不再重試——否則每次 refresh 都會再失敗一次，
@@ -153,17 +174,27 @@ public final class RouterManager: ObservableObject {
     public func forget(key: String) {
         settings.removeValue(forKey: key)
         teardownEngine(forKey: key)
+        clearRouteError(forKey: key)
         saveSettings()
         rebuildSnapshot()
     }
 
     public func setSystemDefaultOutput(_ device: AudioDevice) {
-        do { try AudioDevices.setDefaultOutput(device) } catch { lastError = "\(error)" }
-        refresh()
+        setSystemDefault(device) { try AudioDevices.setDefaultOutput($0) }
     }
 
     public func setSystemDefaultInput(_ device: AudioDevice) {
-        do { try AudioDevices.setDefaultInput(device) } catch { lastError = "\(error)" }
+        setSystemDefault(device) { try AudioDevices.setDefaultInput($0) }
+    }
+
+    private func setSystemDefault(_ device: AudioDevice, _ apply: (AudioDevice) throws -> Void) {
+        do {
+            try apply(device)
+            if case .defaultDeviceFailed = lastError { lastError = nil }
+        } catch {
+            lastError = .defaultDeviceFailed(deviceName: device.name, RouteError(error))
+            lastErrorRouteKey = nil
+        }
         refresh()
     }
 
@@ -195,6 +226,7 @@ public final class RouterManager: ObservableObject {
         defaultOutput = AudioDevices.defaultOutput()
         defaultInput = AudioDevices.defaultInput()
         currentGroups = AudioProcesses.groups()
+        dropSettingsOfExitedPIDKeys()
         reconcile()
         rebuildSnapshot()
         updatePlaybackObservers()
@@ -251,7 +283,7 @@ public final class RouterManager: ObservableObject {
             if app.settings.muted { parts.append("靜音") }
             parts.append(app.isActive ? "引擎執行中" : "引擎未執行")
             lines.append("  \(app.name)：\(parts.joined(separator: "、"))")
-            if let error = app.error { lines.append("      錯誤：\(error)") }
+            if let error = app.error { lines.append("      錯誤：\(error.detail)") }
             if app.isStarting { lines.append("      （建立中）") }
             if app.isOutputDeviceOffline { lines.append("      指定的裝置目前不在線上，暫時走系統輸出") }
         }
@@ -298,6 +330,7 @@ public final class RouterManager: ObservableObject {
             if !requestedIsAvailable { effective.outputDeviceUID = nil }
             guard !effective.isPassthrough else {
                 teardownEngine(forKey: key)
+                clearRouteError(forKey: key)
                 continue
             }
 
@@ -349,10 +382,16 @@ public final class RouterManager: ObservableObject {
                 } catch {
                     await self?.engineDidFail(
                         key: key, deviceUID: deviceUID, processIDs: processIDs,
-                        displayName: displayName, message: "\(error)"
+                        displayName: displayName, error: RouteError(error)
                     )
                 }
             }
+        }
+
+        // Errores de rutas que ya no corresponde intentar (restablecidas, olvidadas o
+        // de apps que se cerraron): dejan de mostrarse.
+        for key in Array(engineErrors.keys) where !shouldRunEngine(key: key, group: groupsByKey[key]) {
+            clearRouteError(forKey: key)
         }
     }
 
@@ -373,8 +412,7 @@ public final class RouterManager: ObservableObject {
 
         engines[key] = engine
         engineTargets[key] = (deviceUID, processIDs)
-        engineErrors[key] = nil
-        failedTargets.removeValue(forKey: key)
+        clearRouteError(forKey: key)
         // 目標若在這段期間變了，下一輪 reconcile 會自然把它換掉。
         reconcile()
         rebuildSnapshot()
@@ -386,12 +424,13 @@ public final class RouterManager: ObservableObject {
         deviceUID: String,
         processIDs: [AudioObjectID],
         displayName: String,
-        message: String
+        error: RouteError
     ) {
         pendingStarts.remove(key)
-        engineErrors[key] = message
+        engineErrors[key] = error
         failedTargets[key] = (deviceUID, processIDs)
-        lastError = "\(displayName)：\(message)"
+        lastError = .routeFailed(appName: displayName, error)
+        lastErrorRouteKey = key
         rebuildSnapshot()
         writeDiagnosticSnapshot()
     }
@@ -399,6 +438,25 @@ public final class RouterManager: ObservableObject {
     private func shouldRunEngine(key: String, group: AudioProcessGroup?) -> Bool {
         guard let setting = settings[key], !setting.isPassthrough else { return false }
         return group != nil
+    }
+
+    /// Olvida el error de una ruta. También habilita un nuevo intento con la misma combinación.
+    private func clearRouteError(forKey key: String) {
+        engineErrors.removeValue(forKey: key)
+        failedTargets.removeValue(forKey: key)
+        if lastErrorRouteKey == key {
+            lastError = nil
+            lastErrorRouteKey = nil
+        }
+    }
+
+    /// Las claves `pid:N` identifican un proceso, no una app: cuando ese proceso termina,
+    /// el ajuste no tiene a quién aplicarse y un proceso nuevo podría reutilizar el PID.
+    private func dropSettingsOfExitedPIDKeys() {
+        let liveKeys = Set(currentGroups.map(\.key))
+        for key in Array(settings.keys) where AudioProcesses.isProcessScopedKey(key) && !liveKeys.contains(key) {
+            settings.removeValue(forKey: key)
+        }
     }
 
     private func teardownEngine(forKey key: String) {
@@ -464,12 +522,17 @@ public final class RouterManager: ObservableObject {
         guard let data = try? Data(contentsOf: storeURL),
               let decoded = try? JSONDecoder().decode([String: RouteSettings].self, from: data)
         else { return }
-        settings = decoded
+        // Versiones anteriores guardaban claves `pid:N`; no deben reaplicarse a otro proceso.
+        settings = Self.persistableSettings(decoded)
+    }
+
+    /// Lo que vale la pena guardar: ajustes no triviales de apps identificables por bundle ID.
+    nonisolated static func persistableSettings(_ settings: [String: RouteSettings]) -> [String: RouteSettings] {
+        settings.filter { !$0.value.isPassthrough && !AudioProcesses.isProcessScopedKey($0.key) }
     }
 
     private func saveSettings() {
-        // 已回到預設值的項目不必留在檔案裡。
-        let persisted = settings.filter { !$0.value.isPassthrough }
+        let persisted = Self.persistableSettings(settings)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(persisted) else { return }

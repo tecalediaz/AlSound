@@ -72,7 +72,7 @@ struct RouterPanel: View {
             }
 
             // 只有真的有訊息時才佔一行，平常 footer 就是單純一排。
-            if let error = manager.lastError ?? loginItem.lastError {
+            if let error = manager.lastError.map(ErrorMessages.text(for:)) ?? loginItem.lastError {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(manager.lastError != nil ? .red : .orange)
@@ -205,7 +205,7 @@ private struct AppRow: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                             .font(.caption)
-                            .help(error)
+                            .help(ErrorMessages.text(for: error))
                     } else if app.isOutputDeviceOffline {
                         // 選定的裝置暫時不在——設定留著，回來就恢復，所以不是錯誤。
                         Image(systemName: "info.circle")

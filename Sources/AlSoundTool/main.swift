@@ -286,6 +286,7 @@ case "route":
             tap 格式        \(d.tapFormat)
             輸出格式        \(d.outputFormat)
             input 偏移      \(d.inputBufferOffset)
+            停用裝置輸入    \(d.disabledDeviceInputStreams) 個 stream
             IOProc 呼叫次數 \(d.ioProcCalls)
             input buffers   \(d.inputBuffers)   frames \(d.inputFrames)
             output buffers  \(d.outputBuffers)   frames \(d.outputFrames)

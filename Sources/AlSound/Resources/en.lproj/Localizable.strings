@@ -18,3 +18,8 @@
 "app.quit" = "Quit";
 "route.auto" = "Auto";
 "device.offline" = "The selected output device is offline; using the system output until it comes back.";
+
+/* Errors */
+"error.routeFailed" = "Could not route audio from %@.";
+"error.routeStart" = "Could not create the audio route.";
+"error.defaultDeviceFailed" = "Could not switch the system output to %@.";

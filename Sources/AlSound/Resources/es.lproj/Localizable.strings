@@ -13,3 +13,7 @@
 "app.quit" = "Salir";
 "route.auto" = "Auto";
 "device.offline" = "La salida elegida no está disponible; se usa la salida del sistema hasta que vuelva.";
+
+"error.routeFailed" = "No se pudo dirigir el audio de %@.";
+"error.routeStart" = "No se pudo crear la ruta de audio.";
+"error.defaultDeviceFailed" = "No se pudo cambiar la salida del sistema a %@.";
