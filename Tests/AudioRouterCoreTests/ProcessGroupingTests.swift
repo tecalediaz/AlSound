@@ -3,11 +3,11 @@ import XCTest
 
 @testable import AudioRouterCore
 
-/// 只測不需要真實音訊硬體的邏輯。
+/// Solo prueba la lógica que no necesita hardware de audio real.
 ///
-/// 刻意不試著測 tap 或 aggregate：那些必須有實際裝置與 TCC 授權才有意義，
-/// 在 CI 上跑只會得到假的綠燈。真正該用測試守住的是分組規則——
-/// 它決定了「路由 Chrome 到底抓不抓得到聲音」，而且純粹是資料轉換。
+/// A propósito no se intenta probar el tap ni el aggregate: solo tienen sentido con dispositivos reales y permiso de TCC,
+/// y en CI solo darían un verde falso. Lo que sí hay que cubrir con tests son las reglas de agrupamiento:
+/// deciden si «rutear Chrome captura o no el sonido», y son pura transformación de datos.
 final class ProcessGroupingTests: XCTestCase {
 
     private func process(
@@ -31,7 +31,7 @@ final class ProcessGroupingTests: XCTestCase {
         )
     }
 
-    /// helper 與 XPC 服務必須併回主 App，否則對主行程建 tap 會完全抓不到聲音。
+    /// Los helpers y servicios XPC tienen que agruparse con la App principal; si no, un tap sobre el proceso principal no captura nada.
     func testHelpersAreGroupedIntoOwningApplication() {
         let processes = [
             process(1, pid: 100, bundleID: "jp.naver.line.mac", name: "LINE"),
@@ -46,11 +46,11 @@ final class ProcessGroupingTests: XCTestCase {
         XCTAssertEqual(groups[0].key, "jp.naver.line.mac")
         XCTAssertEqual(groups[0].name, "LINE")
         XCTAssertEqual(groups[0].processes.count, 3)
-        // 整組的 process object 都要進同一個 tap。
+        // Todos los process objects del grupo tienen que ir al mismo tap.
         XCTAssertEqual(groups[0].processObjectIDs, [1, 2, 3])
     }
 
-    /// 只要組裡有任何一個行程在出聲，整組就算正在播放。
+    /// Si cualquier proceso del grupo está sonando, el grupo entero cuenta como reproduciendo.
     func testGroupIsPlayingWhenAnyMemberIsPlaying() {
         let processes = [
             process(1, pid: 100, bundleID: "com.google.Chrome", name: "Google Chrome"),
@@ -63,7 +63,7 @@ final class ProcessGroupingTests: XCTestCase {
         XCTAssertTrue(groups[0].isPlaying)
     }
 
-    /// 歸不到任何一般 App 的行程算系統程序，預設不顯示。
+    /// Los procesos que no pertenecen a ninguna App común cuentan como procesos del sistema y no se muestran por defecto.
     func testProcessWithoutOwnerIsClassifiedAsSystem() {
         let processes = [process(1, pid: 200, bundleID: "com.apple.audiomxd", name: "audiomxd")]
 
@@ -73,11 +73,11 @@ final class ProcessGroupingTests: XCTestCase {
         XCTAssertEqual(groups[0].key, "com.apple.audiomxd")
     }
 
-    /// 住在 .app 裡但沒有 Dock 圖示的（控制中心、Siri…）同樣算系統程序。
+    /// Los que viven en un .app pero no tienen ícono en el Dock (Centro de control, Siri…) también cuentan como procesos del sistema.
     func testNonRegularApplicationIsClassifiedAsSystem() {
-        let processes = [process(1, pid: 300, bundleID: "com.apple.controlcenter", name: "控制中心")]
+        let processes = [process(1, pid: 300, bundleID: "com.apple.controlcenter", name: "Centro de control")]
         let controlCenter = owner(
-            "com.apple.controlcenter", "控制中心", pid: 300, isUserApp: false
+            "com.apple.controlcenter", "Centro de control", pid: 300, isUserApp: false
         )
 
         let groups = AudioProcesses.makeGroups(from: processes) { _ in controlCenter }
@@ -85,7 +85,7 @@ final class ProcessGroupingTests: XCTestCase {
         XCTAssertTrue(groups[0].isSystemProcess)
     }
 
-    /// 排序：播放中最前，其次一般 App，系統程序墊底。
+    /// Orden: primero lo que está sonando, después las Apps comunes y al final los procesos del sistema.
     func testSortingPutsPlayingFirstAndSystemLast() {
         let processes = [
             process(1, pid: 100, bundleID: "com.apple.audiomxd", name: "audiomxd"),
@@ -105,7 +105,7 @@ final class ProcessGroupingTests: XCTestCase {
         XCTAssertEqual(groups.map(\.name), ["Z App", "A App", "B App", "audiomxd"])
     }
 
-    /// 沒有 bundle ID 也沒有歸屬時，用 pid 當鍵，不能讓多個行程互相蓋掉。
+    /// Sin bundle ID ni dueño, la clave es el pid, para que varios procesos no se pisen entre sí.
     func testProcessesWithoutBundleIDGetDistinctKeys() {
         let processes = [
             process(1, pid: 400, bundleID: nil, name: "foo"),
@@ -115,5 +115,28 @@ final class ProcessGroupingTests: XCTestCase {
         let groups = AudioProcesses.makeGroups(from: processes) { _ in nil }
 
         XCTAssertEqual(Set(groups.map(\.key)), ["pid:400", "pid:401"])
+    }
+}
+
+final class ProcessGroupingOwnerOrderTests: XCTestCase {
+    /// Si el primer miembro del grupo no tiene dueño conocido, el dueño del siguiente
+    /// no debe perderse: de eso depende que la app se muestre como app y no como sistema.
+    func testOwnerIsKeptWhenFirstMemberHasNone() {
+        let processes = [
+            AudioProcess(
+                id: 1, pid: 100, bundleID: "com.example.player", name: "Player", isPlaying: false, isRecording: false),
+            AudioProcess(
+                id: 2, pid: 200, bundleID: "com.example.player.helper", name: "Helper", isPlaying: false,
+                isRecording: false),
+        ]
+        let player = AudioProcesses.OwningApplication(
+            pid: 300, bundleID: "com.example.player", name: "Player App", isUserApplication: true
+        )
+
+        let groups = AudioProcesses.makeGroups(from: processes) { pid in pid == 200 ? player : nil }
+
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].name, "Player App")
+        XCTAssertFalse(groups[0].isSystemProcess)
     }
 }

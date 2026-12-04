@@ -5,9 +5,9 @@ import AudioRouterCore
 enum ErrorMessages {
     static func text(for error: ManagerError) -> String {
         switch error {
-        case let .routeFailed(appName, routeError):
+        case .routeFailed(let appName, let routeError):
             return withCode(String(format: L("error.routeFailed"), appName), routeError)
-        case let .defaultDeviceFailed(deviceName, routeError):
+        case .defaultDeviceFailed(let deviceName, let routeError):
             return withCode(String(format: L("error.defaultDeviceFailed"), deviceName), routeError)
         }
     }

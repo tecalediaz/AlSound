@@ -4,8 +4,8 @@
 <dict>
 	<key>CFBundleName</key>
 	<string>AlSound</string>
-	<!-- 沒有宣告語言的話，macOS 會把整個 App 當成單一語言，
-	     系統偏好的語言不會被納入比對，Bundle.module 一律回退到開發語言。 -->
+	<!-- Si no se declaran los idiomas, macOS trata toda la App como de un solo idioma,
+	     los idiomas preferidos del sistema no entran en la comparación y Bundle.module siempre cae al idioma de desarrollo. -->
 	<key>CFBundleDevelopmentRegion</key>
 	<string>es</string>
 	<key>CFBundleLocalizations</key>
@@ -30,10 +30,10 @@
 	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
-	<!-- 只在選單列出現，不進 Dock、不佔用 App 切換器。 -->
+	<!-- Solo aparece en la barra de menús: no entra al Dock ni ocupa lugar en el selector de Apps. -->
 	<key>LSUIElement</key>
 	<true/>
-	<!-- Core Audio process tap 需要這把鑰匙，否則系統連授權提示都不會跳，直接餵靜音。 -->
+	<!-- El process tap de Core Audio necesita esta clave; si no, el sistema ni siquiera muestra el pedido de permiso y entrega silencio directamente. -->
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>AlSound necesita capturar el audio de otras apps para ajustar su volumen y dirigirlas a distintas salidas.</string>
 	<key>NSMicrophoneUsageDescription</key>

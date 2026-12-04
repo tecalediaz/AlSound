@@ -39,18 +39,20 @@ func drawMark(in rect: NSRect, color: NSColor) {
 }
 
 func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor) throws {
-    guard let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: size,
-        pixelsHigh: size,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
+    guard
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: size,
+            pixelsHigh: size,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap)
+    else {
         fatalError("Could not create image bitmap")
     }
     NSGraphicsContext.saveGraphicsState()
@@ -61,12 +63,16 @@ func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor)
     if iconBackground {
         let side = CGFloat(size) * 0.94
         let inset = (CGFloat(size) - side) / 2
-        let background = NSBezierPath(roundedRect: NSRect(x: inset, y: inset, width: side, height: side), xRadius: side * 0.22, yRadius: side * 0.22)
+        let background = NSBezierPath(
+            roundedRect: NSRect(x: inset, y: inset, width: side, height: side), xRadius: side * 0.22,
+            yRadius: side * 0.22)
         NSColor(calibratedRed: 0.105, green: 0.112, blue: 0.128, alpha: 1).setFill()
         background.fill()
     }
     let side = CGFloat(size) * (iconBackground ? 0.62 : 0.92)
-    drawMark(in: NSRect(x: (CGFloat(size) - side) / 2, y: (CGFloat(size) - side) / 2, width: side, height: side), color: markColor)
+    drawMark(
+        in: NSRect(x: (CGFloat(size) - side) / 2, y: (CGFloat(size) - side) / 2, width: side, height: side),
+        color: markColor)
     context.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()
     guard let data = bitmap.representation(using: .png, properties: [:]) else {
@@ -77,4 +83,5 @@ func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor)
 
 try render("mark-negative.png", size: 128, iconBackground: false, markColor: .black)
 try render("mark-positive.png", size: 128, iconBackground: false, markColor: NSColor(calibratedWhite: 0.949, alpha: 1))
-try render("AlSound-icon-1024.png", size: 1024, iconBackground: true, markColor: NSColor(calibratedWhite: 0.949, alpha: 1))
+try render(
+    "AlSound-icon-1024.png", size: 1024, iconBackground: true, markColor: NSColor(calibratedWhite: 0.949, alpha: 1))

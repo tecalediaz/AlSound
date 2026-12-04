@@ -1,12 +1,13 @@
 import Foundation
 
-/// 取本地化字串。
+// swift-format-ignore: AlwaysUseLowerCamelCase
+/// Obtiene un string localizado. El nombre es corto a propósito: se usa en cada texto de la UI.
 ///
-/// SwiftPM 把資源放在 `Bundle.module`，而 SwiftUI 的 `Text("…")` 預設查 main bundle，
-/// 兩者不同——直接寫 `Text("some.key")` 會原封不動顯示 key 本身。所有字串一律
-/// 經過這個函式，就不會有人不小心漏掉 bundle。
+/// SwiftPM pone los recursos en `Bundle.module`, pero `Text("…")` de SwiftUI busca por defecto en el main bundle;
+/// son distintos, y escribir `Text("some.key")` directamente muestra la key tal cual. Todos los strings pasan
+/// por esta función, así nadie se olvida del bundle por accidente.
 ///
-/// 帶參數的字串搭配 `String(format:)` 使用，例如：
+/// Los strings con parámetros se usan junto con `String(format:)`, por ejemplo:
 /// `String(format: L("row.helperProcesses"), count)`
 func L(_ key: String) -> String {
     Bundle.module.localizedString(forKey: key, value: nil, table: nil)

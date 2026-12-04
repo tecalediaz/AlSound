@@ -1,8 +1,8 @@
 import CoreAudio
 import Foundation
 
-/// 把 OSStatus 包成可讀的錯誤。Core Audio 的錯誤碼多半是 four-char code，
-/// 直接印數字幾乎沒有可讀性，所以這裡一併還原成字串。
+/// Envuelve un OSStatus en un error legible. Los códigos de error de Core Audio suelen ser four-char codes,
+/// y el número a secas casi no dice nada, así que acá también se reconstruye la cadena.
 public struct CoreAudioError: LocalizedError, CustomStringConvertible {
     public let status: OSStatus
     public let operation: String
@@ -16,9 +16,9 @@ public struct CoreAudioError: LocalizedError, CustomStringConvertible {
 
     public var description: String {
         if let code = Self.fourCharCode(status) {
-            return "\(operation) 失敗：'\(code)' (\(status))"
+            return "\(operation) falló: '\(code)' (\(status))"
         }
-        return "\(operation) 失敗：\(status)"
+        return "\(operation) falló: \(status)"
     }
 
     /// Código del error sin texto traducible ('nope', -50…), para mostrar junto a un mensaje localizado.
@@ -39,7 +39,7 @@ public struct CoreAudioError: LocalizedError, CustomStringConvertible {
     }
 }
 
-/// 用來在執行期辨識 Optional 型別。
+/// Sirve para reconocer tipos Optional en tiempo de ejecución.
 protocol _OptionalTypeMarker {}
 extension Optional: _OptionalTypeMarker {}
 
@@ -85,7 +85,7 @@ extension AudioObjectID {
         return AudioObjectHasProperty(self, &addr)
     }
 
-    /// 讀取固定大小的屬性值（AudioObjectID、UInt32、Float32、ASBD…）。
+    /// Lee el valor de una propiedad de tamaño fijo (AudioObjectID, UInt32, Float32, ASBD…).
     func read<T>(
         _ selector: AudioObjectPropertySelector,
         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
@@ -93,19 +93,20 @@ extension AudioObjectID {
         as type: T.Type = T.self,
         label: String? = nil
     ) throws -> T {
-        // `try? obj.read(sel)` 這種寫法會讓 T 有機會被推導成 Optional<實際型別>：
-        // 兩種推導都能通過型別檢查（try? 會把巢狀 Optional 壓平），但 Optional 版本
-        // 算出的大小多一個 tag byte，Core Audio 會回 kAudioHardwareBadPropertySizeError，
-        // 然後 try? 又把錯誤吞掉變成 nil——整條路徑安靜地壞掉。
-        // 呼叫端請一律明確寫 `as: X.self`；這裡擋住漏網的情況並講清楚原因。
+        // Escribir `try? obj.read(sel)` deja que T se pueda inferir como Optional<TipoReal>:
+        // ambas inferencias pasan el chequeo de tipos (try? aplana los Optional anidados), pero la versión Optional
+        // calcula un tamaño con un byte de tag de más, Core Audio devuelve kAudioHardwareBadPropertySizeError
+        // y después try? se traga el error y lo convierte en nil: todo el camino se rompe en silencio.
+        // Quien llama tiene que escribir siempre `as: X.self` explícito; acá se atajan los casos que se escapen y se explica el motivo.
         guard !(T.self is _OptionalTypeMarker.Type) else {
-            // 呼叫端幾乎都是 `try?`，會把下面拋出的錯誤一起吞掉，
-            // 所以 debug 版直接斷言，讓寫錯的呼叫點當場暴露。
-            assertionFailure("讀取 \(selector.fourCharString) 時 T 被推導成 \(T.self)，請在呼叫端寫 as: 型別")
+            // Casi todas las llamadas usan `try?`, que también se tragaría el error que se lanza abajo,
+            // así que en debug se hace una aserción directa para que la llamada mal escrita quede expuesta en el acto.
+            assertionFailure(
+                "Al leer \(selector.fourCharString), T se infirió como \(T.self); escribí as: Tipo en la llamada")
             throw CoreAudioError(
                 status: kAudioHardwareIllegalOperationError,
-                operation: "讀取屬性 \(selector.fourCharString) 時型別被推導成 \(T.self)，"
-                    + "請在呼叫端明確指定 as: 型別"
+                operation: "Al leer la propiedad \(selector.fourCharString), el tipo se infirió como \(T.self); "
+                    + "especificá as: Tipo explícitamente en la llamada"
             )
         }
 
@@ -113,13 +114,13 @@ extension AudioObjectID {
         var size = UInt32(MemoryLayout<T>.size)
         let buffer = UnsafeMutablePointer<T>.allocate(capacity: 1)
         defer { buffer.deallocate() }
-        try checked(label ?? "讀取屬性 \(selector.fourCharString)") {
+        try checked(label ?? "Leer la propiedad \(selector.fourCharString)") {
             AudioObjectGetPropertyData(self, &addr, 0, nil, &size, buffer)
         }
         return buffer.pointee
     }
 
-    /// 讀取變動長度的屬性值（物件清單、stream 清單…）。
+    /// Lee el valor de una propiedad de longitud variable (lista de objetos, lista de streams…).
     func readArray<T>(
         _ selector: AudioObjectPropertySelector,
         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
@@ -129,7 +130,7 @@ extension AudioObjectID {
     ) throws -> [T] {
         var addr = Self.address(selector, scope, element)
         var size: UInt32 = 0
-        try checked(label ?? "查詢屬性大小 \(selector.fourCharString)") {
+        try checked(label ?? "Consultar el tamaño de la propiedad \(selector.fourCharString)") {
             AudioObjectGetPropertyDataSize(self, &addr, 0, nil, &size)
         }
         let count = Int(size) / MemoryLayout<T>.stride
@@ -137,7 +138,7 @@ extension AudioObjectID {
 
         let buffer = UnsafeMutablePointer<T>.allocate(capacity: count)
         defer { buffer.deallocate() }
-        try checked(label ?? "讀取屬性 \(selector.fourCharString)") {
+        try checked(label ?? "Leer la propiedad \(selector.fourCharString)") {
             AudioObjectGetPropertyData(self, &addr, 0, nil, &size, buffer)
         }
         return Array(UnsafeBufferPointer(start: buffer, count: Int(size) / MemoryLayout<T>.stride))
@@ -152,7 +153,7 @@ extension AudioObjectID {
         var addr = Self.address(selector, scope, element)
         var size = UInt32(MemoryLayout<CFString?>.size)
         var value: CFString? = nil
-        try checked(label ?? "讀取字串屬性 \(selector.fourCharString)") {
+        try checked(label ?? "Leer la propiedad de texto \(selector.fourCharString)") {
             withUnsafeMutablePointer(to: &value) { pointer in
                 AudioObjectGetPropertyData(self, &addr, 0, nil, &size, pointer)
             }
@@ -160,29 +161,31 @@ extension AudioObjectID {
         return (value as String?) ?? ""
     }
 
-    /// 讀取變動長度的 AudioBufferList（用來數 stream 的聲道數）。
+    /// Lee un AudioBufferList de longitud variable (para contar los canales de los streams).
     func readBufferListChannelCount(scope: AudioObjectPropertyScope) -> Int {
         var addr = Self.address(kAudioDevicePropertyStreamConfiguration, scope)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(self, &addr, 0, nil, &size) == noErr, size > 0 else {
             return 0
         }
-        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        let raw = UnsafeMutableRawPointer.allocate(
+            byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
         defer { raw.deallocate() }
         guard AudioObjectGetPropertyData(self, &addr, 0, nil, &size, raw) == noErr else { return 0 }
         let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
         return list.reduce(0) { $0 + Int($1.mNumberChannels) }
     }
 
-    /// 回傳某個 scope 下的 (AudioBuffer 個數, 總聲道數)。
-    /// buffer 個數在計算 aggregate 裝置裡 tap 的 buffer 偏移量時會用到。
+    /// Devuelve (cantidad de AudioBuffers, total de canales) para un scope dado.
+    /// La cantidad de buffers se usa para calcular el offset del buffer del tap dentro del dispositivo agregado.
     func readBufferListCounts(scope: AudioObjectPropertyScope) -> (buffers: Int, channels: Int) {
         var addr = Self.address(kAudioDevicePropertyStreamConfiguration, scope)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(self, &addr, 0, nil, &size) == noErr, size > 0 else {
             return (0, 0)
         }
-        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        let raw = UnsafeMutableRawPointer.allocate(
+            byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
         defer { raw.deallocate() }
         guard AudioObjectGetPropertyData(self, &addr, 0, nil, &size, raw) == noErr else { return (0, 0) }
         let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
@@ -217,7 +220,7 @@ extension AudioObjectID {
 }
 
 extension AudioObjectPropertySelector {
-    /// AudioObjectPropertySelector 就是 UInt32 的 typealias，選擇子本身是 four-char code。
+    /// AudioObjectPropertySelector es solo un typealias de UInt32; el selector en sí es un four-char code.
     var fourCharString: String {
         let bytes = [
             UInt8((self >> 24) & 0xFF),

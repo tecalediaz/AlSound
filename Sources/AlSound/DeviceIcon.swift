@@ -1,14 +1,14 @@
 import AudioRouterCore
 import SwiftUI
 
-/// 音訊裝置的圖示。
+/// Ícono de un dispositivo de audio.
 ///
-/// 依傳輸類型決定，不看名稱——名稱是使用者可以自訂的，而且翻譯後也對不上。
+/// Se decide por el tipo de transporte, no por el nombre: el usuario puede cambiar el nombre y además deja de coincidir una vez traducido.
 enum DeviceIcon {
     static func symbol(for device: AudioDevice) -> String {
         switch device.transportKind {
         case .builtIn:
-            // 內建裝置同時有喇叭與麥克風，用聲音而不是「筆電」來區分方向。
+            // Los dispositivos integrados tienen parlante y micrófono a la vez; se usa un ícono de sonido en lugar de «laptop» para distinguir la dirección.
             return device.canOutput ? "laptopcomputer" : "mic"
         case .usb:
             return "hifispeaker"

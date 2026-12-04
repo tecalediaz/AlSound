@@ -12,7 +12,7 @@ struct FittingList<Content: View>: View {
         self.content = content()
     }
 
-    /// 螢幕可用高度扣掉面板其餘部分（系統輸出區、分頁列、footer）的概略值。
+    /// Valor aproximado de la altura útil de la pantalla menos el resto del panel (sección de salida del sistema, barra de pestañas, footer).
     private var capHeight: CGFloat {
         let screenHeight = NSScreen.main?.visibleFrame.height ?? 900
         return max(240, screenHeight - 280)

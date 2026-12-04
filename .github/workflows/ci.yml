@@ -7,11 +7,13 @@ on:
 
 jobs:
   build-and-test:
-    # process tap 需要真實音訊裝置與 TCC 授權，runner 兩者都沒有，
-    # 所以 CI 能做的就是擋住編譯錯誤，以及跑不依賴硬體的邏輯測試。
+    # El process tap necesita un dispositivo de audio real y permiso de TCC, y el runner no tiene ninguno de los dos,
+    # así que lo que puede hacer CI es frenar errores de compilación y correr los tests de lógica que no dependen del hardware.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Lint
+        run: swift format lint --strict --recursive Sources Tests Package.swift Packaging/generate-brand-assets.swift
       - name: Build
         run: swift build
       - name: Test

@@ -1,17 +1,17 @@
 import SwiftUI
 
-/// 音量滑軌，分成 20 格（每格 5%）。
+/// Slider de volumen dividido en 20 pasos (5% cada uno).
 ///
-/// 用 `Slider(value:in:step:)` 而不是自己算格數：帶 `step` 的滑軌會自動吸附到格線
-/// 並畫出刻度，拖曳與方向鍵的行為也都是系統原生的。
+/// Usa `Slider(value:in:step:)` en vez de calcular los pasos a mano: un slider con `step` se ajusta solo a cada marca
+/// y las dibuja, y el arrastre y las flechas del teclado se comportan de forma nativa.
 struct VolumeControl: View {
     let value: Float
-    /// 傳 nil 表示這個控制項沒有靜音功能。
+    /// Pasar nil indica que este control no tiene función de silencio.
     var isMuted: Bool?
     let onChange: (Float) -> Void
     var onToggleMute: (() -> Void)?
 
-    /// 0…1 分成 20 格。
+    /// 0…1 dividido en 20 pasos.
     private static let step: Float = 0.05
 
     private var percent: Int { Int((value * 100).rounded()) }
@@ -25,6 +25,8 @@ struct VolumeControl: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(isMuted ? Color.red : Color.secondary)
+                .help(L(isMuted ? "volume.unmute" : "volume.mute"))
+                .accessibilityLabel(L(isMuted ? "volume.unmute" : "volume.mute"))
             }
 
             Slider(
@@ -33,6 +35,7 @@ struct VolumeControl: View {
                 step: Self.step
             )
             .controlSize(.small)
+            .accessibilityLabel(L("volume.label"))
 
             Text("\(percent)%")
                 .font(.callout.monospacedDigit())
