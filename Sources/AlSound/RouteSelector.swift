@@ -38,7 +38,9 @@ struct RouteSelector: View {
         selected: Bool,
         @ViewBuilder label: () -> Content
     ) -> some View {
-        Button { onSelect(uid) } label: {
+        Button {
+            onSelect(uid)
+        } label: {
             label()
                 .foregroundStyle(selected ? Color.primary : Color.secondary)
                 .frame(height: 25)

@@ -23,3 +23,8 @@
 "error.routeFailed" = "Could not route audio from %@.";
 "error.routeStart" = "Could not create the audio route.";
 "error.defaultDeviceFailed" = "Could not switch the system output to %@.";
+
+/* Volume */
+"volume.mute" = "Mute";
+"volume.unmute" = "Unmute";
+"volume.label" = "Volume";

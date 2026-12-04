@@ -2,7 +2,11 @@ import AppKit
 import SwiftUI
 
 private enum BrandImage {
-    static func load(_ name: String) -> NSImage? {
+    /// Se leen del disco una sola vez; antes se releían en cada render del panel.
+    static let positive = load("mark-positive")
+    static let negative = load("mark-negative")
+
+    private static func load(_ name: String) -> NSImage? {
         guard let url = Bundle.module.url(forResource: name, withExtension: "png") else {
             return nil
         }
@@ -17,7 +21,7 @@ struct BrandMark: View {
 
     var body: some View {
         Group {
-            if let image = BrandImage.load(colorScheme == .dark ? "mark-positive" : "mark-negative") {
+            if let image = colorScheme == .dark ? BrandImage.positive : BrandImage.negative {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
@@ -34,7 +38,9 @@ struct BrandMark: View {
 
 enum MenuBarBrand {
     static let image: NSImage = {
-        let image = BrandImage.load("mark-negative") ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "AlSound")!
+        let image =
+            BrandImage.negative?.copy() as? NSImage ?? NSImage(
+                systemSymbolName: "waveform", accessibilityDescription: "AlSound")!
         image.isTemplate = true
         image.size = NSSize(width: 18, height: 16)
         return image

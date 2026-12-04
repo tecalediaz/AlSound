@@ -10,8 +10,8 @@ final class RouteSettingsTests: XCTestCase {
         XCTAssertEqual(RouteEngine.tapMuteBehavior(for: .keepOriginal), .unmuted)
     }
 
-    /// isPassthrough 決定要不要建立 tap。判斷錯的話，要嘛白白攔截音訊，
-    /// 要嘛使用者設定了卻沒生效，所以每個欄位都要能單獨打破它。
+    /// isPassthrough decide si hay que crear un tap. Si se equivoca, o intercepta audio sin motivo
+    /// o la configuración del usuario no tiene efecto, así que cada campo por sí solo tiene que poder cambiar el resultado.
     func testIsPassthroughOnlyWhenEverythingIsDefault() {
         XCTAssertTrue(RouteSettings().isPassthrough)
 
@@ -21,7 +21,7 @@ final class RouteSettingsTests: XCTestCase {
         XCTAssertFalse(RouteSettings(balance: -0.3).isPassthrough)
     }
 
-    /// 設定會被寫進 routes.json，欄位增減時要保證舊檔還讀得回來。
+    /// La configuración se guarda en routes.json; al agregar o quitar campos hay que garantizar que los archivos viejos se sigan leyendo.
     func testCodableRoundTrip() throws {
         let original = RouteSettings(
             outputDeviceUID: "BuiltInSpeakerDevice",
@@ -40,20 +40,20 @@ final class RouteSettingsTests: XCTestCase {
 
 final class CoreAudioErrorTests: XCTestCase {
 
-    /// Core Audio 的錯誤碼是 four-char code，直接印數字沒有可讀性。
-    /// 這個轉換是除錯時唯一的線索，值得測。
+    /// Los códigos de error de Core Audio son four-char codes; imprimir el número directamente no se entiende.
+    /// Esta conversión es la única pista al depurar, así que vale la pena probarla.
     func testFourCharCodeIsRestoredInDescription() {
-        // 'nope' = kAudioHardwareUnknownPropertyError 之類的可讀碼
-        let status = OSStatus(bitPattern: 0x6E6F7065)  // "nope"
-        let error = CoreAudioError(status: status, operation: "測試")
+        // 'nope' = código legible al estilo de kAudioHardwareUnknownPropertyError
+        let status = OSStatus(bitPattern: 0x6E6F_7065)  // "nope"
+        let error = CoreAudioError(status: status, operation: "prueba")
 
         XCTAssertTrue(error.description.contains("'nope'"), error.description)
-        XCTAssertTrue(error.description.contains("測試"))
+        XCTAssertTrue(error.description.contains("prueba"))
     }
 
-    /// 不是可列印字元的錯誤碼要退回顯示數字，不能印出亂碼。
+    /// Los códigos con caracteres no imprimibles tienen que mostrarse como número, no como basura.
     func testNonPrintableStatusFallsBackToNumber() {
-        let error = CoreAudioError(status: -50, operation: "測試")
+        let error = CoreAudioError(status: -50, operation: "prueba")
 
         XCTAssertTrue(error.description.contains("-50"), error.description)
         XCTAssertFalse(error.description.contains("'"), error.description)

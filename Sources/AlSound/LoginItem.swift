@@ -1,20 +1,20 @@
 import Foundation
 import ServiceManagement
 
-/// 開機自動啟動的開關，包一層 `SMAppService`。
+/// Interruptor de inicio automático al iniciar sesión; envuelve `SMAppService`.
 ///
-/// 兩個實務上會踩到的點：
+/// Dos trampas que aparecen en la práctica:
 ///
-///  - 註冊的是「這個 .app 目前所在的路徑」。之後把 App 搬到別的資料夾，
-///    登入項目就會指向不存在的位置，必須重新註冊一次。
-///  - 使用者可能在「系統設定 → 一般 → 登入項目」把它關掉，狀態會變成
-///    `.requiresApproval`。這種情況不是錯誤，但也還沒真的生效，UI 要分開呈現。
+///  - Lo que se registra es «la ruta actual de este .app». Si después se mueve la App a otra carpeta,
+///    el ítem de inicio apunta a una ubicación que no existe y hay que volver a registrarlo.
+///  - El usuario puede desactivarlo en «Configuración del Sistema → General → Ítems de inicio», y el estado pasa a
+///    `.requiresApproval`. No es un error, pero tampoco está activo de verdad, así que la UI lo muestra aparte.
 @MainActor
 final class LoginItem: ObservableObject {
     enum State {
         case enabled
         case disabled
-        /// 已註冊，但使用者還沒在系統設定裡允許。
+        /// Registrado, pero el usuario todavía no lo permitió en Configuración del Sistema.
         case requiresApproval
 
         var isOn: Bool { self == .enabled }
@@ -44,13 +44,13 @@ final class LoginItem: ObservableObject {
             }
             lastError = nil
         } catch {
-            // ad-hoc 簽章、或 App 不在使用者能寫入的位置時都可能失敗。
+            // Puede fallar con firma ad-hoc o si la App no está en una ubicación donde el usuario pueda escribir.
             lastError = String(format: L("loginItem.failed"), error.localizedDescription)
         }
         refresh()
     }
 
-    /// 帶使用者到系統設定的登入項目頁面，處理 requiresApproval 的情況。
+    /// Lleva al usuario a la página de ítems de inicio de Configuración del Sistema, para el caso requiresApproval.
     func openLoginItemsSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }

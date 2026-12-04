@@ -24,6 +24,13 @@ CLANG_MODULE_CACHE_PATH=/private/tmp/alsound-clang-cache swift test --disable-sa
 bash Packaging/build-app.sh
 ```
 
+El estilo se controla con `swift format` (incluido en la toolchain de Swift) según `.swift-format`; CI falla si el lint no pasa:
+
+```sh
+swift format lint --strict --recursive Sources Tests Package.swift Packaging/generate-brand-assets.swift
+swift format --in-place --recursive Sources Tests Package.swift Packaging/generate-brand-assets.swift
+```
+
 El paquete resultante está en `build/AlSound.app`. La firma local ad hoc puede hacer que macOS pida el permiso otra vez al recompilar. No hay dependencias de terceros en tiempo de ejecución ni se instala un controlador HAL.
 
 ## Identidad visual

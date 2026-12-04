@@ -17,3 +17,7 @@
 "error.routeFailed" = "No se pudo dirigir el audio de %@.";
 "error.routeStart" = "No se pudo crear la ruta de audio.";
 "error.defaultDeviceFailed" = "No se pudo cambiar la salida del sistema a %@.";
+
+"volume.mute" = "Silenciar";
+"volume.unmute" = "Quitar silencio";
+"volume.label" = "Volumen";

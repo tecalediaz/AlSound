@@ -1,7 +1,7 @@
 import CoreAudio
 import Foundation
 
-/// 一個實體（或虛擬）音訊裝置。
+/// Un dispositivo de audio físico (o virtual).
 public struct AudioDevice: Identifiable, Hashable, Sendable {
     public let id: AudioObjectID
     public let uid: String
@@ -10,10 +10,10 @@ public struct AudioDevice: Identifiable, Hashable, Sendable {
     public let inputChannels: Int
     public let outputChannels: Int
     public let transport: String
-    /// 傳輸類型的結構化版本。UI 靠它決定圖示——用 `transport` 那個顯示字串去比對
-    /// 會在翻譯之後直接壞掉。
+    /// Versión estructurada del tipo de transporte. La UI decide el ícono con esto: comparar contra
+    /// el texto visible de `transport` se rompería apenas se traduzca.
     public let transportKind: TransportKind
-    /// 由 AlSound 自己建立的 aggregate 裝置——不該出現在使用者可選清單裡。
+    /// Dispositivo agregado creado por el propio AlSound: no debe aparecer en las listas que elige el usuario.
     public let isOurs: Bool
 
     public var canOutput: Bool { outputChannels > 0 }
@@ -67,67 +67,98 @@ public struct AudioDevice: Identifiable, Hashable, Sendable {
 
     private static func transportName(_ code: UInt32) -> String {
         switch code {
-        case kAudioDeviceTransportTypeBuiltIn: return "內建"
+        case kAudioDeviceTransportTypeBuiltIn: return "Integrado"
         case kAudioDeviceTransportTypeUSB: return "USB"
         case kAudioDeviceTransportTypeHDMI: return "HDMI"
         case kAudioDeviceTransportTypeDisplayPort: return "DisplayPort"
-        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "藍牙"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "Bluetooth"
         case kAudioDeviceTransportTypeAirPlay: return "AirPlay"
-        case kAudioDeviceTransportTypeVirtual: return "虛擬"
-        case kAudioDeviceTransportTypeAggregate: return "聚合"
+        case kAudioDeviceTransportTypeVirtual: return "Virtual"
+        case kAudioDeviceTransportTypeAggregate: return "Agregado"
         case kAudioDeviceTransportTypeThunderbolt: return "Thunderbolt"
         case kAudioDeviceTransportTypePCI: return "PCI"
         case kAudioDeviceTransportTypeFireWire: return "FireWire"
-        default: return "其他"
+        default: return "Otro"
         }
     }
 }
 
 public enum AudioDevices {
-    /// 系統上所有裝置，已濾掉 AlSound 自己建立的 aggregate。
+    /// Todos los dispositivos del sistema, sin los agregados que crea el propio AlSound.
     public static func all() -> [AudioDevice] {
         let ids: [AudioObjectID] = (try? AudioObjectID.system.readArray(kAudioHardwarePropertyDevices)) ?? []
         return ids.compactMap(AudioDevice.init(id:)).filter { !$0.isOurs }
     }
 
     public static func outputs() -> [AudioDevice] {
-        all().filter(\.canOutput).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        outputs(in: all())
     }
 
     public static func inputs() -> [AudioDevice] {
-        all().filter(\.canInput).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        inputs(in: all())
     }
 
     public static func device(uid: String) -> AudioDevice? {
         all().first { $0.uid == uid }
     }
 
+    /// Busca el ID directamente en el HAL, sin enumerar ni leer las propiedades de cada dispositivo.
     public static func objectID(forUID uid: String) -> AudioObjectID? {
-        all().first { $0.uid == uid }?.id
+        var addr = AudioObjectID.address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var qualifier = uid as CFString
+        var id = AudioObjectID.unknown
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafePointer(to: &qualifier) { pointer in
+            AudioObjectGetPropertyData(
+                .system, &addr, UInt32(MemoryLayout<CFString>.size), pointer, &size, &id
+            )
+        }
+        guard status == noErr, id.isValid else { return nil }
+        return id
     }
 
-    // MARK: - 預設裝置
+    /// Salidas ordenadas por nombre a partir de una enumeración ya hecha.
+    public static func outputs(in devices: [AudioDevice]) -> [AudioDevice] {
+        devices.filter(\.canOutput).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Entradas ordenadas por nombre a partir de una enumeración ya hecha.
+    public static func inputs(in devices: [AudioDevice]) -> [AudioDevice] {
+        devices.filter(\.canInput).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    // MARK: - Dispositivos predeterminados
 
     public static func defaultOutput() -> AudioDevice? {
-        guard let id: AudioObjectID = try? AudioObjectID.system.read(kAudioHardwarePropertyDefaultOutputDevice, as: AudioObjectID.self) else {
+        guard
+            let id: AudioObjectID = try? AudioObjectID.system.read(
+                kAudioHardwarePropertyDefaultOutputDevice, as: AudioObjectID.self)
+        else {
             return nil
         }
         return AudioDevice(id: id)
     }
 
     public static func defaultInput() -> AudioDevice? {
-        guard let id: AudioObjectID = try? AudioObjectID.system.read(kAudioHardwarePropertyDefaultInputDevice, as: AudioObjectID.self) else {
+        guard
+            let id: AudioObjectID = try? AudioObjectID.system.read(
+                kAudioHardwarePropertyDefaultInputDevice, as: AudioObjectID.self)
+        else {
             return nil
         }
         return AudioDevice(id: id)
     }
 
     public static func setDefaultOutput(_ device: AudioDevice) throws {
-        try setDefault(device, selector: kAudioHardwarePropertyDefaultOutputDevice, label: "設定預設輸出裝置")
+        try setDefault(
+            device, selector: kAudioHardwarePropertyDefaultOutputDevice,
+            label: "Configurar el dispositivo de salida predeterminado")
     }
 
     public static func setDefaultInput(_ device: AudioDevice) throws {
-        try setDefault(device, selector: kAudioHardwarePropertyDefaultInputDevice, label: "設定預設輸入裝置")
+        try setDefault(
+            device, selector: kAudioHardwarePropertyDefaultInputDevice,
+            label: "Configurar el dispositivo de entrada predeterminado")
     }
 
     private static func setDefault(
@@ -145,20 +176,22 @@ public enum AudioDevices {
         }
     }
 
-    // MARK: - 硬體音量（裝置本身支援時）
+    // MARK: - Volumen por hardware (cuando el dispositivo lo admite)
 
-    /// 有些裝置把音量掛在 main element，有些只提供 per-channel。兩種都試。
+    /// Algunos dispositivos exponen el volumen en el main element y otros solo por canal. Se prueban las dos formas.
     private static func volumeElements(of device: AudioDevice) -> [AudioObjectPropertyElement] {
         [kAudioObjectPropertyElementMain, 1, 2]
     }
 
     public static func volume(of device: AudioDevice) -> Float? {
         for element in volumeElements(of: device) {
-            guard device.id.hasProperty(
-                kAudioDevicePropertyVolumeScalar,
-                scope: kAudioObjectPropertyScopeOutput,
-                element: element
-            ) else { continue }
+            guard
+                device.id.hasProperty(
+                    kAudioDevicePropertyVolumeScalar,
+                    scope: kAudioObjectPropertyScopeOutput,
+                    element: element
+                )
+            else { continue }
             if let value: Float32 = try? device.id.read(
                 kAudioDevicePropertyVolumeScalar,
                 scope: kAudioObjectPropertyScopeOutput,
@@ -177,11 +210,13 @@ public enum AudioDevices {
         var lastError: OSStatus = noErr
 
         for element in volumeElements(of: device) {
-            guard device.id.isSettable(
-                kAudioDevicePropertyVolumeScalar,
-                scope: kAudioObjectPropertyScopeOutput,
-                element: element
-            ) else { continue }
+            guard
+                device.id.isSettable(
+                    kAudioDevicePropertyVolumeScalar,
+                    scope: kAudioObjectPropertyScopeOutput,
+                    element: element
+                )
+            else { continue }
             var addr = AudioObjectID.address(
                 kAudioDevicePropertyVolumeScalar,
                 kAudioObjectPropertyScopeOutput,
@@ -193,7 +228,7 @@ public enum AudioDevices {
             )
             if status == noErr {
                 didSet = true
-                // main element 設得動就不必再逐聲道設定。
+                // Si el main element acepta el valor, no hace falta ajustar canal por canal.
                 if element == kAudioObjectPropertyElementMain { return }
             } else {
                 lastError = status
@@ -203,24 +238,27 @@ public enum AudioDevices {
         guard didSet else {
             throw CoreAudioError(
                 status: lastError == noErr ? kAudioHardwareUnknownPropertyError : lastError,
-                operation: "設定「\(device.name)」音量（裝置不支援軟體音量控制）"
+                operation:
+                    "Configurar el volumen de «\(device.name)» (el dispositivo no admite control de volumen por software)"
             )
         }
     }
 
     public static func isMuted(_ device: AudioDevice) -> Bool? {
-        guard let value: UInt32 = try? device.id.read(
-            kAudioDevicePropertyMute,
-            scope: kAudioObjectPropertyScopeOutput,
-            as: UInt32.self
-        ) else { return nil }
+        guard
+            let value: UInt32 = try? device.id.read(
+                kAudioDevicePropertyMute,
+                scope: kAudioObjectPropertyScopeOutput,
+                as: UInt32.self
+            )
+        else { return nil }
         return value != 0
     }
 
     public static func setMuted(_ muted: Bool, on device: AudioDevice) throws {
         var addr = AudioObjectID.address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)
         var value: UInt32 = muted ? 1 : 0
-        try checked("設定「\(device.name)」靜音") {
+        try checked("Silenciar «\(device.name)»") {
             AudioObjectSetPropertyData(
                 device.id, &addr, 0, nil,
                 UInt32(MemoryLayout<UInt32>.size), &value
@@ -228,7 +266,7 @@ public enum AudioDevices {
         }
     }
 
-    /// 監看裝置清單 / 預設裝置變動。回傳的 token 釋放時自動移除監聽。
+    /// Observa cambios en la lista de dispositivos o en los predeterminados. Al liberar el token devuelto se quita la escucha.
     public static func observeChanges(queue: DispatchQueue = .main, handler: @escaping () -> Void) -> Any {
         Observer(queue: queue, handler: handler)
     }

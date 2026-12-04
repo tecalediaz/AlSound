@@ -23,3 +23,8 @@
 "error.routeFailed" = "無法導向「%@」的音訊。";
 "error.routeStart" = "無法建立音訊路由。";
 "error.defaultDeviceFailed" = "無法將系統輸出切換到「%@」。";
+
+/* Volume */
+"volume.mute" = "靜音";
+"volume.unmute" = "取消靜音";
+"volume.label" = "音量";

@@ -15,9 +15,12 @@ struct RouterPanel: View {
             Divider()
             footer
         }
-        // 寬度跟著內容走，但夾在上下限之間：App 名稱長度差異很大，
-        // 完全放任會讓面板寬到荒謬；完全寫死則會在裝置多時把分段控制擠扁。
+        // El ancho sigue al contenido, pero acotado entre un mínimo y un máximo: el largo de los nombres de App varía mucho;
+        // dejarlo libre haría el panel absurdamente ancho, y fijarlo del todo aplastaría el control segmentado cuando hay muchos dispositivos.
         .frame(minWidth: 380, idealWidth: 420, maxWidth: 560)
+        // Abrir el panel es una buena señal para reintentar rutas que fallaron (por ejemplo,
+        // después de dar el permiso de captura en Configuración del Sistema).
+        .onAppear { manager.retryFailedRoutes() }
     }
 
     private var brandHeader: some View {
@@ -47,8 +50,8 @@ struct RouterPanel: View {
                 .padding(.vertical, 28)
             } else {
                 FittingList(resetToken: manager.showsSystemProcesses) {
-                    // 用 VStack 而非 LazyVStack：清單頂多幾十列，不需要延遲載入，
-                    // 而且延遲建立的子視圖會讓視窗算不出正確高度。
+                    // VStack en lugar de LazyVStack: la lista tiene a lo sumo unas decenas de filas y no necesita carga diferida,
+                    // y las subvistas creadas en diferido impiden que la ventana calcule su altura correcta.
                     VStack(spacing: 0) {
                         ForEach(manager.apps) { app in
                             AppRow(app: app)
@@ -64,14 +67,14 @@ struct RouterPanel: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // 已註冊但使用者還沒在系統設定裡允許——不是錯誤，但也還沒生效。
+            // Registrado, pero el usuario todavía no lo permitió en Configuración del Sistema: no es un error, pero tampoco está activo.
             if loginItem.state == .requiresApproval {
                 Button(L("loginItem.needsApproval")) { loginItem.openLoginItemsSettings() }
                     .buttonStyle(.link)
                     .font(.caption)
             }
 
-            // 只有真的有訊息時才佔一行，平常 footer 就是單純一排。
+            // Solo ocupa una línea cuando realmente hay un mensaje; normalmente el footer es una única fila.
             if let error = manager.lastError.map(ErrorMessages.text(for:)) ?? loginItem.lastError {
                 Text(error)
                     .font(.caption)
@@ -88,13 +91,15 @@ struct RouterPanel: View {
     }
 
     private var controlRow: some View {
-        // 明確指定間距，不吃系統預設值——那個值在不同 macOS 版本可能不一樣。
+        // Espaciado explícito en lugar del valor por defecto del sistema, que puede cambiar entre versiones de macOS.
         HStack(spacing: 10) {
             BrandMark(size: 14)
-            Toggle(isOn: Binding(
-                get: { loginItem.state.isOn },
-                set: { _ in loginItem.toggle() }
-            )) {
+            Toggle(
+                isOn: Binding(
+                    get: { loginItem.state.isOn },
+                    set: { _ in loginItem.toggle() }
+                )
+            ) {
                 Text(L("loginItem.launchAtLogin"))
                     .font(.caption)
             }
@@ -126,16 +131,16 @@ struct RouterPanel: View {
     }
 }
 
-// MARK: - 系統輸出
+// MARK: - Salida del sistema
 
 private struct SystemOutputSection: View {
     @EnvironmentObject private var manager: RouterManager
 
     var body: some View {
-        // 尺寸與字體都對齊下面每一列的 App：同樣是「一個播放目標加一組輸出選擇」，
-        // 視覺上就該是同一種東西，而不是一個樣式不同的標題列。
+        // Tamaño y tipografía alineados con cada fila de App de abajo: también es «un destino de reproducción más un selector de salida»,
+        // así que visualmente tiene que verse igual, no como una fila de título con otro estilo.
         HStack(spacing: 10) {
-            // 用電腦而不是喇叭：這一列講的是「整台機器的輸出」。
+            // Una computadora en lugar de un parlante: esta fila representa «la salida de toda la máquina».
             Image(systemName: "hifispeaker.fill")
                 .frame(width: 24, height: 24)
                 .foregroundStyle(.secondary)
@@ -146,15 +151,15 @@ private struct SystemOutputSection: View {
 
             Spacer()
 
-            // 跟每個 App 那一列用同一種控制項。系統輸出一定有指定裝置，
-            // 所以沒有「自動」那一段。
+            // Usa el mismo control que cada fila de App. La salida del sistema siempre tiene un dispositivo asignado,
+            // así que no tiene el segmento «Auto».
             RouteSelector(
                 devices: manager.outputDevices,
                 selectedUID: manager.defaultOutput?.uid,
                 includesAutomatic: false
             ) { uid in
                 guard let uid,
-                      let device = manager.outputDevices.first(where: { $0.uid == uid })
+                    let device = manager.outputDevices.first(where: { $0.uid == uid })
                 else { return }
                 manager.setSystemDefaultOutput(device)
             }
@@ -164,7 +169,7 @@ private struct SystemOutputSection: View {
     }
 }
 
-// MARK: - 單一播放源
+// MARK: - Fuente de reproducción individual
 
 private struct AppRow: View {
     let app: RoutedApp
@@ -207,20 +212,20 @@ private struct AppRow: View {
                             .font(.caption)
                             .help(ErrorMessages.text(for: error))
                     } else if app.isOutputDeviceOffline {
-                        // 選定的裝置暫時不在——設定留著，回來就恢復，所以不是錯誤。
+                        // El dispositivo elegido no está por ahora: la configuración se conserva y se restaura cuando vuelve, así que no es un error.
                         Image(systemName: "info.circle")
                             .foregroundStyle(.secondary)
                             .font(.caption)
                             .help(L("device.offline"))
                     } else if app.isStarting {
-                        // 建立引擎要跟 coreaudiod 溝通，可能要一會兒。
+                        // Crear el motor requiere hablar con coreaudiod y puede tardar un poco.
                         ProgressView()
                             .controlSize(.small)
                             .scaleEffect(0.6)
                             .frame(width: 12, height: 12)
                     }
-                    // 分段控制：第一段是「自動」（跟隨系統），其餘每個輸出裝置一段。
-                    // 只放圖示是因為裝置名稱動輒十來個字，四五個名稱擺不進這個寬度。
+                    // Control segmentado: el primer segmento es «Auto» (sigue al sistema) y hay uno más por cada dispositivo de salida.
+                    // Solo íconos porque los nombres de dispositivo suelen ser largos y cuatro o cinco no entran en este ancho.
                     RouteSelector(
                         devices: manager.outputDevices,
                         selectedUID: app.settings.outputDeviceUID,
@@ -241,7 +246,7 @@ private struct AppRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .opacity(app.isRunning ? (app.isPlaying ? 1 : 0.75) : 0.5)
-        // 分段控制沒有地方擺這兩個動作，改用右鍵選單。
+        // El control segmentado no tiene lugar para estas dos acciones, así que van en el menú contextual.
         .contextMenu {
             if !app.settings.isPassthrough {
                 Button(L("route.reset")) { manager.reset(key: app.key) }
@@ -254,7 +259,7 @@ private struct AppRow: View {
 
     @ViewBuilder
     private var icon: some View {
-        if let image = app.group?.icon {
+        if let group = app.group, let image = AppIconCache.icon(for: group) {
             Image(nsImage: image)
                 .resizable()
                 .frame(width: 24, height: 24)

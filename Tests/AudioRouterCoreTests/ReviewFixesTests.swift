@@ -1,4 +1,5 @@
 import CoreAudio
+import Synchronization
 import XCTest
 
 @testable import AudioRouterCore
@@ -29,8 +30,7 @@ final class RenderTests: XCTestCase {
         let frames = input.count / Int(inputChannels)
         var inputSamples = input
         var output = [Float32](repeating: 99, count: frames * Int(outputChannels))
-        var parameters = RouteParameters()
-        parameters.balance = balance
+        let controls = RouteControls(balance: balance)
 
         inputSamples.withUnsafeMutableBytes { inBytes in
             output.withUnsafeMutableBytes { outBytes in
@@ -56,8 +56,8 @@ final class RenderTests: XCTestCase {
                     inputBufferOffset: 0,
                     output: &outputList,
                     outputFormat: floatFormat(channels: outputChannels),
-                    parameters: parameters,
-                    parametersStorage: nil
+                    controls: controls,
+                    state: nil
                 )
             }
         }
@@ -124,5 +124,79 @@ final class PersistenceAndErrorTests: XCTestCase {
 
         let other = RouteError(NSError(domain: "test", code: 1))
         XCTAssertNil(other.code)
+    }
+}
+
+final class RouteSharedStateTests: XCTestCase {
+    func testEngineControlsAreClampedAndVisibleToTheIOProc() {
+        let engine = RouteEngine(label: "test", processObjectIDs: [], outputDeviceUID: "none")
+        engine.volume = 1.5
+        engine.balance = -2
+        engine.isMuted = true
+        XCTAssertEqual(engine.volume, 1)
+        XCTAssertEqual(engine.balance, -1)
+        XCTAssertTrue(engine.isMuted)
+    }
+
+    func testRenderPublishesMetersThroughSharedState() {
+        let state = RouteSharedState()
+        var input: [Float32] = [0.5, -0.25]
+        var output: [Float32] = [0, 0]
+        let format = AudioStreamBasicDescription(
+            mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
+            mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0
+        )
+        input.withUnsafeMutableBytes { inBytes in
+            output.withUnsafeMutableBytes { outBytes in
+                var inputList = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(
+                        mNumberChannels: 2, mDataByteSize: UInt32(inBytes.count), mData: inBytes.baseAddress))
+                var outputList = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(
+                        mNumberChannels: 2, mDataByteSize: UInt32(outBytes.count), mData: outBytes.baseAddress))
+                RouteEngine.render(
+                    input: &inputList, inputFormat: format, inputBufferOffset: 0,
+                    output: &outputList, outputFormat: format,
+                    controls: state.controls, state: state
+                )
+            }
+        }
+        XCTAssertEqual(state.meterLeft.loadFloat(), 0.5)
+        XCTAssertEqual(state.meterRight.loadFloat(), 0.25)
+        XCTAssertEqual(state.ioProcCalls.load(ordering: .relaxed), 1)
+        XCTAssertEqual(state.bailReason.load(ordering: .relaxed), 0)
+    }
+}
+
+final class ConfigurationTests: XCTestCase {
+    func testLayoutChangeIsDetected() {
+        var format = AudioStreamBasicDescription()
+        format.mSampleRate = 48_000
+        format.mChannelsPerFrame = 2
+        format.mBytesPerFrame = 8
+        let stereo = RouteEngine.StreamLayout(format)
+        format.mChannelsPerFrame = 1
+        format.mBytesPerFrame = 4
+        let mono = RouteEngine.StreamLayout(format)
+
+        let before = RouteEngine.Configuration(tap: stereo, output: stereo, inputBufferOffset: 0)
+        XCTAssertEqual(before, RouteEngine.Configuration(tap: stereo, output: stereo, inputBufferOffset: 0))
+        XCTAssertNotEqual(before, RouteEngine.Configuration(tap: stereo, output: mono, inputBufferOffset: 0))
+        XCTAssertNotEqual(before, RouteEngine.Configuration(tap: stereo, output: stereo, inputBufferOffset: 1))
+    }
+}
+
+final class DeviceLookupTests: XCTestCase {
+    /// Usa el HAL real; en máquinas sin salida de audio (como el runner de CI) se omite.
+    func testObjectIDForUIDMatchesEnumeration() throws {
+        guard let device = AudioDevices.defaultOutput() else {
+            throw XCTSkip("No hay dispositivo de salida")
+        }
+        XCTAssertEqual(AudioDevices.objectID(forUID: device.uid), device.id)
+        XCTAssertNil(AudioDevices.objectID(forUID: "com.tecalediaz.alsound.no-existe"))
     }
 }

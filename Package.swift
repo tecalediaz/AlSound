@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AlSound",
-    // 有了 defaultLocalization，SwiftPM 才會處理 .lproj 目錄。
+    // SwiftPM solo procesa los directorios .lproj si hay defaultLocalization.
     defaultLocalization: "es",
     platforms: [.macOS(.v15)],
     products: [
@@ -12,33 +12,29 @@ let package = Package(
         .executable(name: "AlSound", targets: ["AlSound"]),
     ],
     targets: [
-        .target(
-            name: "AudioRouterCore",
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
+        .target(name: "AudioRouterCore"),
         .executableTarget(
             name: "AlSoundTool",
             dependencies: ["AudioRouterCore"],
-            swiftSettings: [.swiftLanguageMode(.v5)],
-            // 命令列工具沒有 .app bundle，但 process tap 的 TCC 授權需要看到
-            // Info.plist 裡的用途說明，所以直接把 plist 嵌進 Mach-O 的 __TEXT 段。
-            linkerSettings: [.unsafeFlags([
-                "-Xlinker", "-sectcreate",
-                "-Xlinker", "__TEXT",
-                "-Xlinker", "__info_plist",
-                "-Xlinker", "Packaging/CLIInfo.plist",
-            ])]
+            // La herramienta de línea de comandos no tiene bundle .app, pero el permiso de TCC del process tap necesita ver
+            // la descripción de uso del Info.plist, así que el plist se embebe directamente en el segmento __TEXT del Mach-O.
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-sectcreate",
+                    "-Xlinker", "__TEXT",
+                    "-Xlinker", "__info_plist",
+                    "-Xlinker", "Packaging/CLIInfo.plist",
+                ])
+            ]
         ),
         .executableTarget(
             name: "AlSound",
             dependencies: ["AudioRouterCore"],
-            resources: [.process("Resources")],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "AudioRouterCoreTests",
-            dependencies: ["AudioRouterCore"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: ["AudioRouterCore"]
         ),
     ]
 )

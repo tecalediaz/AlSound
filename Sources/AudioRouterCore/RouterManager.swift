@@ -1,15 +1,16 @@
+import AppKit
 import Combine
 import CoreAudio
 import Foundation
 
-/// 單一 App 的路由設定。以 bundle ID 為鍵持久化，App 重開後自動套用。
+/// Configuración de ruteo de una sola app. Se persiste con el bundle ID como clave y se vuelve a aplicar sola cuando la app se reabre.
 public struct RouteSettings: Codable, Hashable, Sendable {
-    /// nil 代表「跟隨系統輸出」。
+    /// nil significa «seguir la salida del sistema».
     public var outputDeviceUID: String?
     public var volume: Float
     public var muted: Bool
     public var balance: Float
-    /// 給 UI 顯示用的名字（行程沒在跑的時候還是要能列出來）。
+    /// Nombre para mostrar en la UI (tiene que poder listarse aunque el proceso no esté corriendo).
     public var displayName: String
 
     public init(
@@ -26,7 +27,7 @@ public struct RouteSettings: Codable, Hashable, Sendable {
         self.displayName = displayName
     }
 
-    /// 全部都是預設值時就不需要建立 tap，讓音訊走系統原本的路徑。
+    /// Si todo está en valores por defecto no hace falta crear un tap: el audio sigue su camino original del sistema.
     public var isPassthrough: Bool {
         outputDeviceUID == nil && volume == 1 && !muted && balance == 0
     }
@@ -51,20 +52,20 @@ public enum ManagerError: Hashable, Sendable {
     case defaultDeviceFailed(deviceName: String, RouteError)
 }
 
-/// 一個播放源在 UI 上的完整狀態。
+/// Estado completo de una fuente de reproducción en la UI.
 public struct RoutedApp: Identifiable, Hashable, Sendable {
     public let key: String
-    /// 目前正在跑的行程群組；App 沒在跑時為 nil（設定仍會保留）。
+    /// Grupo de procesos que está corriendo ahora; es nil cuando la app no está corriendo (la configuración se conserva igual).
     public let group: AudioProcessGroup?
     public var settings: RouteSettings
-    /// 這條路由目前是否真的有 tap 在跑。
+    /// Si esta ruta tiene realmente un tap corriendo en este momento.
     public let isActive: Bool
-    /// 建立失敗時的錯誤。
+    /// Error producido si falló la creación.
     public let error: RouteError?
-    /// 引擎正在背景建立中。
+    /// El motor se está creando en segundo plano.
     public let isStarting: Bool
-    /// 指定的輸出裝置目前不在線上。設定會留著，裝置回來就自動恢復。
-    /// 這一層只回報事實，要顯示什麼文案由 UI 決定。
+    /// El dispositivo de salida elegido no está conectado ahora. La configuración se conserva y se restaura sola cuando el dispositivo vuelve.
+    /// Esta capa solo informa el hecho; qué texto mostrar lo decide la UI.
     public let isOutputDeviceOffline: Bool
 
     public var id: String { key }
@@ -72,14 +73,14 @@ public struct RoutedApp: Identifiable, Hashable, Sendable {
     public var isRunning: Bool { group != nil }
     public var isPlaying: Bool { group?.isPlaying ?? false }
     public var isSystemProcess: Bool { group?.isSystemProcess ?? false }
-    /// 這個播放源底下有幾個發聲行程（瀏覽器之類會有獨立的音訊 helper）。
+    /// Cuántos procesos que emiten sonido hay bajo esta fuente (los navegadores y similares tienen helpers de audio aparte).
     public var processCount: Int { group?.processes.count ?? 0 }
 }
 
-/// 統籌所有路由：追蹤行程與裝置變動、建立/銷毀引擎、存讀設定。
+/// Coordina todas las rutas: sigue los cambios de procesos y dispositivos, crea/destruye motores y guarda/carga la configuración.
 @MainActor
 public final class RouterManager: ObservableObject {
-    /// 所有播放源（含目前沒在出聲的）。系統程序是否納入由 `showsSystemProcesses` 決定。
+    /// Todas las fuentes de reproducción (incluidas las que no están sonando ahora). Si se incluyen los procesos del sistema lo decide `showsSystemProcesses`.
     @Published public private(set) var apps: [RoutedApp] = []
     @Published public private(set) var outputDevices: [AudioDevice] = []
     @Published public private(set) var inputDevices: [AudioDevice] = []
@@ -89,13 +90,13 @@ public final class RouterManager: ObservableObject {
     /// Ruta a la que pertenece `lastError`; nil si el error no es de una ruta.
     private var lastErrorRouteKey: String?
 
-    /// 是否把系統守護程序（CoreSpeech、audiomxd…）也列出來。
-    /// 預設關閉：機器上通常有三十幾個這種行程，全開會把真正的 App 淹掉。
+    /// Si también se listan los daemons del sistema (CoreSpeech, audiomxd…).
+    /// Desactivado por defecto: una máquina suele tener treinta y pico de estos procesos, y mostrarlos todos taparía las apps reales.
     @Published public var showsSystemProcesses = false {
         didSet {
             guard oldValue != showsSystemProcesses else { return }
             rebuildSnapshot()
-            // 監看範圍跟著顯示範圍走，打開系統程序後它們的播放狀態也要會動。
+            // Lo que se monitorea sigue a lo que se muestra: al activar los procesos del sistema, su estado de reproducción también tiene que actualizarse.
             updatePlaybackObservers()
         }
     }
@@ -103,23 +104,38 @@ public final class RouterManager: ObservableObject {
     private var settings: [String: RouteSettings] = [:]
     private var engines: [String: RouteEngine] = [:]
     private var engineErrors: [String: RouteError] = [:]
-    /// 每個引擎目前實際綁定的輸出裝置與行程，用來判斷是否需要重建。
+    /// Dispositivo de salida y procesos a los que está realmente vinculado cada motor; sirve para decidir si hay que reconstruirlo.
     private var engineTargets: [String: (deviceUID: String, processIDs: [AudioObjectID])] = [:]
-    /// 建立失敗過的組合。同樣的組合不再重試——否則每次 refresh 都會再失敗一次，
-    /// 錯誤訊息一直洗版，而且完全沒有好轉的可能。裝置或行程一變就會自然重試。
+    /// Combinaciones cuya creación ya falló. No se reintenta la misma combinación: si no, cada refresh fallaría otra vez,
+    /// los mensajes de error inundarían todo y no habría ninguna posibilidad de que mejore. En cuanto cambian el dispositivo o los procesos se reintenta solo.
     private var failedTargets: [String: (deviceUID: String, processIDs: [AudioObjectID])] = [:]
-    /// 正在背景建立的路由。建立中不重複發動，否則同一條路由會被啟動很多次。
+    /// Rutas que se están creando en segundo plano. Mientras se crean no se vuelven a lanzar; si no, la misma ruta se arrancaría muchas veces.
     private var pendingStarts: Set<String> = []
-    /// 最近一次掃描到的播放源。每輪 refresh 算一次，避免重複查詢 Core Audio。
+    /// Fuentes de reproducción del último escaneo. Se calculan una vez por refresh para no consultar Core Audio repetidamente.
     private var currentGroups: [AudioProcessGroup] = []
 
     private var processObserver: Any?
     private var deviceObserver: Any?
-    /// 播放狀態的監聽器，只掛在清單上會顯示的 App。
+    /// Listener del estado de reproducción; solo se registra para las apps que se muestran en la lista.
     private var playbackObserver: AudioProcesses.PlaybackObserver?
-    /// 目前監看中的行程，用來判斷是否需要重掛。
+    /// Procesos monitoreados actualmente; sirve para decidir si hay que volver a registrar los listeners.
     private var watchedPlaybackIDs: [AudioObjectID] = []
     private let storeURL: URL
+
+    /// Toda la vida de los motores (arrancar, detener, cambiar procesos) pasa por esta cola serie:
+    /// son llamadas síncronas a coreaudiod que pueden tardar, y así no bloquean ni el hilo
+    /// principal ni el pool cooperativo de Swift. Al ser serie, el stop de un motor viejo
+    /// siempre termina antes de que arranque el nuevo de la misma app.
+    private let engineQueue = DispatchQueue(label: "com.tecalediaz.alsound.engines", qos: .userInitiated)
+    /// Última enumeración de dispositivos; se hace una sola vez por refresh.
+    private var allDevices: [AudioDevice] = []
+    /// Hay un refresh programado: los avisos que llegan en ráfaga se juntan en uno solo.
+    private var refreshPending = false
+    /// Guardado diferido: mover el slider no escribe el archivo en cada paso.
+    private var pendingSave: DispatchWorkItem?
+    /// Contenido del último diagnóstico escrito (sin la hora), para no reescribirlo si no cambió.
+    private var lastDiagnosticBody = ""
+    private var terminationObserver: NSObjectProtocol?
 
     public init(storeURL: URL? = nil) {
         self.storeURL = storeURL ?? RouterManager.defaultStoreURL()
@@ -128,14 +144,20 @@ public final class RouterManager: ObservableObject {
         refresh()
 
         processObserver = AudioProcesses.observeChanges(queue: .main) { [weak self] in
-            Task { @MainActor in self?.refresh() }
+            MainActor.assumeIsolated { self?.scheduleRefresh() }
         }
         deviceObserver = AudioDevices.observeChanges(queue: .main) { [weak self] in
-            Task { @MainActor in self?.refresh() }
+            MainActor.assumeIsolated { self?.scheduleRefresh() }
+        }
+        // Un guardado diferido no debe perderse al salir de la app.
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushPendingSave() }
         }
     }
 
-    // MARK: - 對外操作
+    // MARK: - Operaciones públicas
 
     public func setOutputDevice(_ uid: String?, forKey key: String) {
         mutate(key) { $0.outputDeviceUID = uid }
@@ -143,7 +165,7 @@ public final class RouterManager: ObservableObject {
 
     public func setVolume(_ volume: Float, forKey key: String) {
         let clamped = max(0, min(1, volume))
-        // 只調音量時走即時路徑，不必重建整條鏈。
+        // Si solo cambia el volumen se usa el camino en tiempo real, sin reconstruir toda la cadena.
         engines[key]?.volume = clamped
         mutate(key) { $0.volume = clamped }
     }
@@ -159,23 +181,23 @@ public final class RouterManager: ObservableObject {
         mutate(key) { $0.balance = clamped }
     }
 
-    /// 把某個播放源恢復成完全跟隨系統。
+    /// Devuelve una fuente de reproducción a seguir completamente al sistema.
     public func reset(key: String) {
         settings[key]?.outputDeviceUID = nil
         settings[key]?.volume = 1
         settings[key]?.muted = false
         settings[key]?.balance = 0
-        saveSettings()
+        scheduleSave()
         reconcile()
         rebuildSnapshot()
     }
 
-    /// 移除一筆已記住但目前沒在跑的設定。
+    /// Elimina una configuración guardada de una app que no está corriendo ahora.
     public func forget(key: String) {
         settings.removeValue(forKey: key)
         teardownEngine(forKey: key)
         clearRouteError(forKey: key)
-        saveSettings()
+        scheduleSave()
         rebuildSnapshot()
     }
 
@@ -202,14 +224,30 @@ public final class RouterManager: ObservableObject {
         settings[key] ?? RouteSettings()
     }
 
-    // MARK: - 內部
+    /// Vuelve a intentar las rutas que fallaron. Un fallo puede ser pasajero (por ejemplo,
+    /// el permiso de captura recién concedido), y sin esto solo se reintentaría si cambia
+    /// el dispositivo o los procesos. La UI lo llama al abrir el panel.
+    public func retryFailedRoutes() {
+        guard !failedTargets.isEmpty else { return }
+        failedTargets.removeAll()
+        reconcile()
+        rebuildSnapshot()
+    }
+
+    /// Escribe ya el guardado pendiente, si hay uno.
+    public func flushPendingSave() {
+        guard pendingSave != nil else { return }
+        saveSettings()
+    }
+
+    // MARK: - Interno
 
     private func mutate(_ key: String, _ body: (inout RouteSettings) -> Void) {
         var current = settings[key] ?? RouteSettings(displayName: displayName(forKey: key))
         if current.displayName.isEmpty { current.displayName = displayName(forKey: key) }
         body(&current)
         settings[key] = current
-        saveSettings()
+        scheduleSave()
         reconcile()
         rebuildSnapshot()
     }
@@ -220,9 +258,24 @@ public final class RouterManager: ObservableObject {
             ?? key
     }
 
+    /// Junta los avisos de Core Audio que llegan en ráfaga (al conectar un dispositivo saltan
+    /// varios a la vez; al reproducir, uno por cada proceso helper) en un solo refresh.
+    private func scheduleRefresh() {
+        guard !refreshPending else { return }
+        refreshPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.refreshPending = false
+                self.refresh()
+            }
+        }
+    }
+
     public func refresh() {
-        outputDevices = AudioDevices.outputs()
-        inputDevices = AudioDevices.inputs()
+        allDevices = AudioDevices.all()
+        outputDevices = AudioDevices.outputs(in: allDevices)
+        inputDevices = AudioDevices.inputs(in: allDevices)
         defaultOutput = AudioDevices.defaultOutput()
         defaultInput = AudioDevices.defaultInput()
         currentGroups = AudioProcesses.groups()
@@ -233,80 +286,91 @@ public final class RouterManager: ObservableObject {
         writeDiagnosticSnapshot()
     }
 
-    /// 只對清單上顯示得出來的 App 監看播放狀態。
+    /// Monitorea el estado de reproducción solo de las apps que pueden aparecer en la lista.
     ///
-    /// 系統背景程序有二十幾個，平常根本不顯示，沒必要為了它們各掛一個監聽器；
-    /// 使用者打開齒輪把它們叫出來時才一併納入。
+    /// Hay veintipico procesos de fondo del sistema que normalmente ni se muestran, así que no tiene sentido registrar un listener para cada uno;
+    /// se incluyen recién cuando el usuario los hace aparecer desde el engranaje.
     private func updatePlaybackObservers() {
-        let ids = currentGroups
+        let ids =
+            currentGroups
             .filter { showsSystemProcesses || !$0.isSystemProcess }
             .flatMap(\.processObjectIDs)
             .sorted()
 
-        // 監看對象沒變就不動，否則每次 refresh 都拆掉重掛。
+        // Si los procesos monitoreados no cambiaron no se toca nada; si no, cada refresh desarmaría y volvería a registrar todo.
         guard ids != watchedPlaybackIDs else { return }
         watchedPlaybackIDs = ids
 
-        // 先釋放舊的：它的 deinit 會把先前的監聽器移除。
+        // Primero se libera el anterior: su deinit quita los listeners previos.
         playbackObserver = nil
         playbackObserver = AudioProcesses.observePlaybackState(of: ids, queue: .main) { [weak self] in
-            Task { @MainActor in self?.refresh() }
+            MainActor.assumeIsolated { self?.scheduleRefresh() }
         }
     }
 
-    /// 每次 refresh 覆寫一份現況到 ~/Library/Logs/AlSound-status.txt。
-    /// 選單列 App 沒有 stdout 可看，出問題時這是唯一能對照「App 到底看到什麼」的依據。
+    /// En cada refresh sobrescribe un snapshot del estado actual en ~/Library/Logs/AlSound-status.txt.
+    /// Una app de barra de menús no tiene stdout para mirar; cuando algo falla, esta es la única referencia para contrastar «qué está viendo realmente la app».
+    /// Solo se escribe si el contenido cambió (sin contar la hora).
     private func writeDiagnosticSnapshot() {
-        let all = AudioDevices.all()
+        let all = allDevices
         var lines: [String] = []
-        lines.append("時間：\(Date())")
-        lines.append("裝置總數：\(all.count)（輸出 \(outputDevices.count)、輸入 \(inputDevices.count)）")
-        lines.append("預設輸出：\(defaultOutput?.name ?? "nil")")
-        lines.append("預設輸入：\(defaultInput?.name ?? "nil")")
-        lines.append("播放源群組：\(currentGroups.count)")
-        lines.append("清單顯示：\(apps.count)（顯示系統程序：\(showsSystemProcesses)）")
-        lines.append("播放狀態監聽：\(playbackObserver?.installedCount ?? 0) / \(watchedPlaybackIDs.count) 個行程")
+        lines.append("Dispositivos: \(all.count) (salida \(outputDevices.count), entrada \(inputDevices.count))")
+        lines.append("Salida por defecto: \(defaultOutput?.name ?? "nil")")
+        lines.append("Entrada por defecto: \(defaultInput?.name ?? "nil")")
+        lines.append("Grupos de fuentes: \(currentGroups.count)")
+        lines.append("En la lista: \(apps.count) (mostrar procesos del sistema: \(showsSystemProcesses))")
+        lines.append(
+            "Listeners de reproducción: \(playbackObserver?.installedCount ?? 0) / \(watchedPlaybackIDs.count) procesos"
+        )
         lines.append("")
-        lines.append("— 所有裝置 —")
+        lines.append("— Todos los dispositivos —")
         for device in all {
             lines.append("  \(device.name)  out\(device.outputChannels) in\(device.inputChannels)  \(device.uid)")
         }
         lines.append("")
-        lines.append("— 路由狀態 —")
+        lines.append("— Estado de las rutas —")
         if apps.allSatisfy({ $0.settings.isPassthrough }) {
-            lines.append("  （沒有任何自訂路由）")
+            lines.append("  (no hay rutas personalizadas)")
         }
         for app in apps where !app.settings.isPassthrough {
             var parts: [String] = []
-            parts.append(app.settings.outputDeviceUID ?? "跟隨系統")
-            parts.append("音量 \(Int(app.settings.volume * 100))%")
-            if app.settings.muted { parts.append("靜音") }
-            parts.append(app.isActive ? "引擎執行中" : "引擎未執行")
-            lines.append("  \(app.name)：\(parts.joined(separator: "、"))")
-            if let error = app.error { lines.append("      錯誤：\(error.detail)") }
-            if app.isStarting { lines.append("      （建立中）") }
-            if app.isOutputDeviceOffline { lines.append("      指定的裝置目前不在線上，暫時走系統輸出") }
+            parts.append(app.settings.outputDeviceUID ?? "sigue al sistema")
+            parts.append("volumen \(Int(app.settings.volume * 100))%")
+            if app.settings.muted { parts.append("silenciado") }
+            parts.append(app.isActive ? "motor en ejecución" : "motor detenido")
+            lines.append("  \(app.name): \(parts.joined(separator: ", "))")
+            if let error = app.error { lines.append("      Error: \(error.detail)") }
+            if app.isStarting { lines.append("      (creándose)") }
+            if app.isOutputDeviceOffline {
+                lines.append(
+                    "      El dispositivo elegido no está conectado; se usa temporalmente la salida del sistema")
+            }
         }
         lines.append("")
-        lines.append("— 播放源 —")
+        lines.append("— Fuentes de reproducción —")
         for group in currentGroups {
-            lines.append("  \(group.name)  行程\(group.processes.count)  "
-                + "\(group.isPlaying ? "播放中" : "閒置")\(group.isSystemProcess ? "／系統" : "")")
+            lines.append(
+                "  \(group.name)  procesos \(group.processes.count)  "
+                    + "\(group.isPlaying ? "reproduciendo" : "inactivo")\(group.isSystemProcess ? "/sistema" : "")")
         }
+
+        let body = lines.joined(separator: "\n")
+        guard body != lastDiagnosticBody else { return }
+        lastDiagnosticBody = body
 
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/AlSound-status.txt")
-        try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        try? ("Hora: \(Date())\n" + body).write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// 讓實際跑著的引擎與目前設定一致。
+    /// Hace que los motores que están corriendo coincidan con la configuración actual.
     private func reconcile() {
         var groupsByKey: [String: AudioProcessGroup] = [:]
         for group in currentGroups {
             groupsByKey[group.key] = group
         }
 
-        // 收掉已經不需要的引擎。
+        // Cierra los motores que ya no hacen falta.
         for key in engines.keys where !shouldRunEngine(key: key, group: groupsByKey[key]) {
             teardownEngine(forKey: key)
         }
@@ -314,18 +378,19 @@ public final class RouterManager: ObservableObject {
         for (key, setting) in settings {
             guard let group = groupsByKey[key], shouldRunEngine(key: key, group: group) else { continue }
 
-            // 使用者指定的裝置可能已經拔掉、關機或斷線。拿一個不存在的 UID 去建
-            // aggregate 一定失敗，所以先確認它還在，不在就暫時退回系統輸出。
-            // **設定本身留著不動**：使用者選過的裝置就是他要的，裝置接回來時
-            // 應該自動恢復，而不是要他重選一次。
+            // El dispositivo que eligió el usuario puede haberse desenchufado, apagado o desconectado. Crear un
+            // aggregate con un UID inexistente siempre falla, así que primero se verifica que siga ahí; si no está, se vuelve temporalmente a la salida del sistema.
+            // **La configuración en sí no se toca**: el dispositivo que eligió el usuario es el que quiere, y cuando se reconecte
+            // tiene que restaurarse solo, sin obligarlo a elegirlo de nuevo.
             let requestedUID = setting.outputDeviceUID
-            let requestedIsAvailable = requestedUID.map { uid in
-                outputDevices.contains { $0.uid == uid }
-            } ?? true
+            let requestedIsAvailable =
+                requestedUID.map { uid in
+                    outputDevices.contains { $0.uid == uid }
+                } ?? true
 
-            // 裝置不在線上時，這條路由等同於「跟隨系統」。若音量、靜音、平衡
-            // 也都還是預設值，建 tap 就完全沒有作用，只是多一條會出錯的路徑——
-            // 直接讓音訊走原本的路。設定本身留著，裝置接回來就恢復。
+            // Con el dispositivo desconectado, esta ruta equivale a «seguir al sistema». Si volumen, silencio y balance
+            // también están en sus valores por defecto, crear un tap no sirve para nada y solo agrega un camino que puede fallar:
+            // se deja que el audio siga su camino original. La configuración se conserva y se restaura cuando el dispositivo vuelve.
             var effective = setting
             if !requestedIsAvailable { effective.outputDeviceUID = nil }
             guard !effective.isPassthrough else {
@@ -336,25 +401,50 @@ public final class RouterManager: ObservableObject {
 
             guard let deviceUID = effective.outputDeviceUID ?? defaultOutput?.uid else { continue }
 
-            // 一組裡的所有行程共用一條路由，helper 發出的聲音才抓得到。
+            // Todos los procesos de un grupo comparten una ruta; así también se captura el sonido que emiten los helpers.
             let processIDs = group.processObjectIDs
             let target = engineTargets[key]
 
-            // 這個組合先前失敗過就不要再試，等條件變了再說。
+            // Si esta combinación ya falló antes no se reintenta hasta que cambien las condiciones.
             if let failed = failedTargets[key],
-               failed.deviceUID == deviceUID, failed.processIDs == processIDs {
+                failed.deviceUID == deviceUID, failed.processIDs == processIDs
+            {
                 continue
             }
 
             if let engine = engines[key], target?.deviceUID == deviceUID, target?.processIDs == processIDs {
-                // 已在跑且目標沒變，只要同步即時參數即可。
+                // Ya está corriendo y el destino no cambió: alcanza con sincronizar los parámetros en tiempo real.
                 engine.volume = setting.volume
                 engine.isMuted = setting.muted
                 engine.balance = setting.balance
                 continue
             }
 
-            // 已經有一個在背景建立中就不要再發動。
+            if let engine = engines[key], target?.deviceUID == deviceUID {
+                // Solo cambiaron los procesos (apareció o se fue un helper): el motor intenta
+                // actualizar el tap sin cortar y, si no puede, se reconstruye él mismo.
+                engine.volume = setting.volume
+                engine.isMuted = setting.muted
+                engine.balance = setting.balance
+                engineTargets[key] = (deviceUID, processIDs)
+                let displayName = setting.displayName.isEmpty ? key : setting.displayName
+                engineQueue.async { [weak self] in
+                    do {
+                        try engine.setProcesses(processIDs)
+                    } catch {
+                        let routeError = RouteError(error)
+                        Task { @MainActor in
+                            self?.runningEngineDidFail(
+                                key: key, engine: engine, deviceUID: deviceUID, processIDs: processIDs,
+                                displayName: displayName, error: routeError
+                            )
+                        }
+                    }
+                }
+                continue
+            }
+
+            // Si ya hay uno creándose en segundo plano, no se lanza otro.
             guard !pendingStarts.contains(key) else { continue }
 
             teardownEngine(forKey: key)
@@ -367,23 +457,34 @@ public final class RouterManager: ObservableObject {
             engine.volume = setting.volume
             engine.isMuted = setting.muted
             engine.balance = setting.balance
+            engine.onConfigurationChange = { [weak self, weak engine] in
+                MainActor.assumeIsolated {
+                    guard let engine else { return }
+                    self?.engineConfigurationChanged(key: key, engine: engine)
+                }
+            }
 
-            // RouteEngine.start() 會跟 coreaudiod 做同步 IPC，而那個呼叫可能長時間
-            // 不返回（裝置正在重新列舉、或 coreaudiod 忙碌時都遇過）。在主執行緒上
-            // 直接呼叫會讓整個 UI 凍住、連選單都打不開，所以丟到背景執行緒。
+            // RouteEngine.start() hace IPC sincrónico con coreaudiod, y esa llamada puede tardar mucho
+            // en volver (pasó mientras se reenumeraban dispositivos y con coreaudiod ocupado). Llamarla directo en el hilo
+            // principal congela toda la UI y ni siquiera se puede abrir el menú, así que se manda a un hilo en segundo plano.
             pendingStarts.insert(key)
             let displayName = setting.displayName.isEmpty ? key : setting.displayName
-            Task.detached(priority: .userInitiated) { [weak self] in
+            engineQueue.async { [weak self] in
                 do {
                     try engine.start()
-                    await self?.engineDidStart(
-                        key: key, engine: engine, deviceUID: deviceUID, processIDs: processIDs
-                    )
+                    Task { @MainActor in
+                        self?.engineDidStart(
+                            key: key, engine: engine, deviceUID: deviceUID, processIDs: processIDs
+                        )
+                    }
                 } catch {
-                    await self?.engineDidFail(
-                        key: key, deviceUID: deviceUID, processIDs: processIDs,
-                        displayName: displayName, error: RouteError(error)
-                    )
+                    let routeError = RouteError(error)
+                    Task { @MainActor in
+                        self?.engineDidFail(
+                            key: key, deviceUID: deviceUID, processIDs: processIDs,
+                            displayName: displayName, error: routeError
+                        )
+                    }
                 }
             }
         }
@@ -403,9 +504,9 @@ public final class RouterManager: ObservableObject {
     ) {
         pendingStarts.remove(key)
 
-        // 建立期間設定可能已經改過。若期間已經有別的引擎接手，這個就沒用了。
+        // La configuración pudo cambiar mientras se creaba. Si en el medio otro motor tomó el relevo, este ya no sirve.
         guard engines[key] == nil else {
-            engine.stop()
+            engineQueue.async { engine.stop() }
             rebuildSnapshot()
             return
         }
@@ -413,7 +514,7 @@ public final class RouterManager: ObservableObject {
         engines[key] = engine
         engineTargets[key] = (deviceUID, processIDs)
         clearRouteError(forKey: key)
-        // 目標若在這段期間變了，下一輪 reconcile 會自然把它換掉。
+        // Si el destino cambió en este intervalo, el próximo reconcile lo reemplaza solo.
         reconcile()
         rebuildSnapshot()
         writeDiagnosticSnapshot()
@@ -433,6 +534,31 @@ public final class RouterManager: ObservableObject {
         lastErrorRouteKey = key
         rebuildSnapshot()
         writeDiagnosticSnapshot()
+    }
+
+    /// Falló el cambio de procesos de un motor que ya andaba (y también su reconstrucción).
+    private func runningEngineDidFail(
+        key: String,
+        engine: RouteEngine,
+        deviceUID: String,
+        processIDs: [AudioObjectID],
+        displayName: String,
+        error: RouteError
+    ) {
+        guard engines[key] === engine else { return }
+        teardownEngine(forKey: key)
+        engineDidFail(
+            key: key, deviceUID: deviceUID, processIDs: processIDs, displayName: displayName, error: error
+        )
+    }
+
+    /// El formato del tap o del dispositivo cambió con la ruta andando: se reconstruye.
+    private func engineConfigurationChanged(key: String, engine: RouteEngine) {
+        guard engines[key] === engine else { return }
+        teardownEngine(forKey: key)
+        failedTargets.removeValue(forKey: key)
+        reconcile()
+        rebuildSnapshot()
     }
 
     private func shouldRunEngine(key: String, group: AudioProcessGroup?) -> Bool {
@@ -459,10 +585,12 @@ public final class RouterManager: ObservableObject {
         }
     }
 
+    /// Saca el motor del diccionario en el hilo principal y lo detiene en la cola de motores.
+    /// Desde acá en adelante el hilo principal no vuelve a tocarlo.
     private func teardownEngine(forKey key: String) {
-        engines[key]?.stop()
-        engines.removeValue(forKey: key)
         engineTargets.removeValue(forKey: key)
+        guard let engine = engines.removeValue(forKey: key) else { return }
+        engineQueue.async { engine.stop() }
     }
 
     private func isOutputDeviceOffline(_ setting: RouteSettings?) -> Bool {
@@ -475,41 +603,45 @@ public final class RouterManager: ObservableObject {
         var result: [RoutedApp] = []
 
         for group in currentGroups {
-            // 系統守護程序只在使用者主動要求時列出，但已經設定過的一律顯示，
-            // 否則使用者會找不到自己設過的東西。
+            // Los daemons del sistema solo se listan si el usuario lo pide, pero los que ya tienen configuración se muestran siempre;
+            // si no, el usuario no encontraría lo que él mismo configuró.
             let setting = settings[group.key]
             let hasSettings = setting.map { !$0.isPassthrough } ?? false
             guard showsSystemProcesses || !group.isSystemProcess || hasSettings else { continue }
 
             seen.insert(group.key)
-            result.append(RoutedApp(
-                key: group.key,
-                group: group,
-                settings: setting ?? RouteSettings(displayName: group.name),
-                isActive: engines[group.key]?.isRunning ?? false,
-                error: engineErrors[group.key],
-                isStarting: pendingStarts.contains(group.key),
-                isOutputDeviceOffline: isOutputDeviceOffline(setting)
-            ))
+            result.append(
+                RoutedApp(
+                    key: group.key,
+                    group: group,
+                    settings: setting ?? RouteSettings(displayName: group.name),
+                    // Un motor solo entra en `engines` después de arrancar bien, y sale antes de
+                    // detenerse; leer su estado interno acá competiría con la cola de motores.
+                    isActive: engines[group.key] != nil,
+                    error: engineErrors[group.key],
+                    isStarting: pendingStarts.contains(group.key),
+                    isOutputDeviceOffline: isOutputDeviceOffline(setting)
+                ))
         }
 
-        // 有記住設定但目前沒在跑的 App，列在後面。
+        // Las apps con configuración guardada que no están corriendo ahora van al final.
         for (key, setting) in settings where !seen.contains(key) && !setting.isPassthrough {
-            result.append(RoutedApp(
-                key: key,
-                group: nil,
-                settings: setting,
-                isActive: false,
-                error: engineErrors[key],
-                isStarting: pendingStarts.contains(key),
-                isOutputDeviceOffline: isOutputDeviceOffline(setting)
-            ))
+            result.append(
+                RoutedApp(
+                    key: key,
+                    group: nil,
+                    settings: setting,
+                    isActive: false,
+                    error: engineErrors[key],
+                    isStarting: pendingStarts.contains(key),
+                    isOutputDeviceOffline: isOutputDeviceOffline(setting)
+                ))
         }
 
         apps = result
     }
 
-    // MARK: - 持久化
+    // MARK: - Persistencia
 
     private static func defaultStoreURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -520,7 +652,7 @@ public final class RouterManager: ObservableObject {
 
     private func loadSettings() {
         guard let data = try? Data(contentsOf: storeURL),
-              let decoded = try? JSONDecoder().decode([String: RouteSettings].self, from: data)
+            let decoded = try? JSONDecoder().decode([String: RouteSettings].self, from: data)
         else { return }
         // Versiones anteriores guardaban claves `pid:N`; no deben reaplicarse a otro proceso.
         settings = Self.persistableSettings(decoded)
@@ -531,7 +663,18 @@ public final class RouterManager: ObservableObject {
         settings.filter { !$0.value.isPassthrough && !AudioProcesses.isProcessScopedKey($0.key) }
     }
 
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        let save = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.saveSettings() }
+        }
+        pendingSave = save
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: save)
+    }
+
     private func saveSettings() {
+        pendingSave?.cancel()
+        pendingSave = nil
         let persisted = Self.persistableSettings(settings)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
