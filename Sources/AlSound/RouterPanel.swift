@@ -109,42 +109,38 @@ struct RouterPanel: View {
                 .padding(.bottom, 6)
             }
 
-            SwitchRow(
-                symbol: "power",
-                title: L("loginItem.launchAtLogin"),
-                // Registrado, pero el usuario todavía no lo permitió en Configuración del Sistema: no es un error,
-                // pero tampoco está activo; el detalle lleva a esa página.
-                detail: loginItem.state == .requiresApproval ? L("loginItem.needsApproval") : nil,
-                onDetailTap: { loginItem.openLoginItemsSettings() },
-                isOn: Binding(
-                    get: { loginItem.state.isOn },
-                    // Pendiente de aprobación: tocar el switch lleva a Configuración del Sistema en vez de
-                    // desregistrarlo y perder el registro pendiente.
-                    set: { _ in
-                        if loginItem.state == .requiresApproval {
-                            loginItem.openLoginItemsSettings()
-                        } else {
-                            loginItem.toggle()
-                        }
-                    }
-                )
-            )
-            SwitchRow(
-                symbol: "gearshape.2",
-                title: L("systemProcesses.title"),
-                isOn: $manager.showsSystemProcesses
-            )
-            .help(L("systemProcesses.toggleHelp"))
-
-            HStack {
+            // Como en AlOnDisplay: los ajustes poco usados van en el menú ⋯ y abajo solo queda «Salir».
+            HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                Menu {
+                    Toggle(
+                        L("loginItem.launchAtLogin"),
+                        isOn: Binding(
+                            get: { loginItem.state.isOn },
+                            set: { _ in loginItem.toggle() }
+                        )
+                    )
+                    .disabled(loginItem.state == .requiresApproval)
+                    // Registrado, pero falta permitirlo en Configuración del Sistema: desregistrarlo perdería el pedido.
+                    if loginItem.state == .requiresApproval {
+                        Button(L("loginItem.needsApproval") + "…") { loginItem.openLoginItemsSettings() }
+                    }
+                    Toggle(L("systemProcesses.title"), isOn: $manager.showsSystemProcesses)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L("menu.more"))
+                .accessibilityLabel(L("menu.more"))
+
                 Button(L("app.quit")) { NSApplication.shared.terminate(nil) }
                     .buttonStyle(QuietButtonStyle(compact: true))
                     .keyboardShortcut("q")
                     .help(L("app.quit") + " (⌘Q)")
             }
             .padding(.horizontal, 8)
-            .padding(.top, 6)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 8)

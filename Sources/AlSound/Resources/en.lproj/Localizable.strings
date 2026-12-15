@@ -34,5 +34,6 @@
 "header.routed" = "%d apps with their own route · system: %@";
 "header.idle" = "Everything plays through %@";
 "header.idleNoDevice" = "Everything follows the system";
-"menuBar.active" = "AlSound, routes active";
 "systemProcesses.title" = "System processes";
+
+"menu.more" = "More options";

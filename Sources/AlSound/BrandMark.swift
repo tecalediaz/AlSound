@@ -45,33 +45,14 @@ struct BrandMark: View {
 }
 
 enum MenuBarBrand {
-    private static let size = NSSize(width: 18, height: 16)
-
-    /// Sin rutas activas: plantilla, que macOS pinta como el resto de la barra.
-    private static let idle: NSImage = {
+    /// Plantilla: macOS la pinta como el resto de los íconos de la barra (negra en modo claro, blanca en oscuro).
+    static let image: NSImage = {
         let image =
             BrandImage.negative?.copy() as? NSImage ?? NSImage(
                 systemSymbolName: "waveform", accessibilityDescription: "AlSound")!
         image.isTemplate = true
-        image.size = size
+        image.size = NSSize(width: 18, height: 16)
         image.accessibilityDescription = "AlSound"
         return image
     }()
-
-    /// Con rutas activas: la marca en violeta, como el aro de AlOnDisplay se enciende en cian.
-    private static let lit: NSImage = {
-        let mark = idle
-        let image = NSImage(size: size, flipped: false) { rect in
-            mark.draw(in: rect)
-            // Violeta fijo de contraste intermedio: la barra puede ser clara u oscura sin importar la apariencia de la app.
-            NSColor(srgbRed: 0.60, green: 0.45, blue: 1.00, alpha: 1).set()
-            rect.fill(using: .sourceAtop)
-            return true
-        }
-        image.isTemplate = false
-        image.accessibilityDescription = L("menuBar.active")
-        return image
-    }()
-
-    static func image(active: Bool) -> NSImage { active ? lit : idle }
 }

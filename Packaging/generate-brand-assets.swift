@@ -16,7 +16,7 @@ func point(_ x: CGFloat, _ y: CGFloat, scale: CGFloat, offsetX: CGFloat, offsetY
     NSPoint(x: offsetX + x * scale, y: offsetY + (469.99 - y) * scale)
 }
 
-/// `lowerColor` pinta el lóbulo de abajo; en el ícono de la app es el acento, como la pupila cian de AlOnDisplay.
+/// `lowerColor` pinta el lóbulo de abajo; en el ícono de la app es el azul de marca, como la pupila de AlOnDisplay.
 func drawMark(in rect: NSRect, color: NSColor, lowerColor: NSColor? = nil) {
     let scale = min(rect.width / 552.84, rect.height / 469.99)
     let offsetX = rect.midX - 552.84 * scale / 2
@@ -83,7 +83,7 @@ func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor)
         drawMark(
             in: NSRect(
                 x: (CGFloat(size) - markSide) / 2, y: (CGFloat(size) - markSide) / 2, width: markSide, height: markSide),
-            color: markColor, lowerColor: NSColor(srgbRed: 0.72, green: 0.60, blue: 1.00, alpha: 1))
+            color: markColor, lowerColor: NSColor(srgbRed: 0.302, green: 0.580, blue: 1.000, alpha: 1))
     } else {
         let side = CGFloat(size) * 0.92
         drawMark(

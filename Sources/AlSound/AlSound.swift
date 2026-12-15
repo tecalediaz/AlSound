@@ -10,7 +10,7 @@ struct AlSound: App {
             RouterPanel()
                 .environmentObject(manager)
         } label: {
-            Image(nsImage: MenuBarBrand.image(active: manager.apps.contains { $0.isActive }))
+            Image(nsImage: MenuBarBrand.image)
         }
         .menuBarExtraStyle(.window)
     }
