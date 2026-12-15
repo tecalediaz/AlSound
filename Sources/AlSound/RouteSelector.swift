@@ -1,11 +1,14 @@
 import AudioRouterCore
 import SwiftUI
 
-/// A compact route selector with a distinct capsule treatment for AlSound.
+/// Selector de salida compacto en cápsula. El segmento elegido toma el acento cuando es un dispositivo propio;
+/// «Auto» elegido queda en gris porque significa «como el sistema».
 struct RouteSelector: View {
     let devices: [AudioDevice]
     let selectedUID: String?
     let includesAutomatic: Bool
+    /// Si el segmento de un dispositivo elegido toma el acento (ruta propia de una app).
+    var accentsSelection = true
     let onSelect: (String?) -> Void
 
     var body: some View {
@@ -42,20 +45,41 @@ struct RouteSelector: View {
             onSelect(uid)
         } label: {
             label()
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .foregroundStyle(
+                    selected ? (uid == nil || !accentsSelection ? Color.primary : Palette.accentText) : Color.secondary
+                )
                 .frame(height: 25)
                 .padding(.horizontal, 4)
                 .background {
                     if selected {
                         Capsule()
-                            .fill(Color.primary.opacity(0.14))
+                            .fill(
+                                uid == nil || !accentsSelection
+                                    ? Color.primary.opacity(0.14) : Palette.accent.opacity(0.2))
                     }
                 }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .modifier(HoverHighlight(enabled: !selected))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// Leve resaltado al pasar el mouse sobre un segmento no elegido.
+private struct HoverHighlight: ViewModifier {
+    let enabled: Bool
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if enabled && hovering {
+                    Capsule().fill(Color.primary.opacity(0.07))
+                }
+            }
+            .onHover { hovering = $0 }
     }
 }

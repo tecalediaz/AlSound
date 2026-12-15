@@ -23,16 +23,40 @@ struct RouterPanel: View {
         .onAppear { manager.retryFailedRoutes() }
     }
 
+    private var activeRoutes: Int { manager.apps.filter(\.isActive).count }
+
+    /// Como el encabezado de AlOnDisplay: la marca se enciende con el acento cuando hay algo funcionando
+    /// y el subtítulo dice el estado en una línea.
     private var brandHeader: some View {
-        HStack(spacing: 10) {
-            BrandMark(size: 24)
-            Text("AlSound")
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
-            Spacer()
+        HStack(spacing: 12) {
+            BrandMark(size: 30, tint: activeRoutes > 0 ? Palette.accent : nil)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("AlSound")
+                    .font(.system(size: 17, weight: .semibold))
+                Text(headerSubtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color.primary.opacity(0.035))
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var headerSubtitle: String {
+        let output = manager.defaultOutput?.name
+        switch activeRoutes {
+        case 0:
+            return output.map { String(format: L("header.idle"), $0) } ?? L("header.idleNoDevice")
+        case 1:
+            return String(format: L("header.routedOne"), output ?? "—")
+        default:
+            return String(format: L("header.routed"), activeRoutes, output ?? "—")
+        }
     }
 
     private var appList: some View {
@@ -66,68 +90,65 @@ struct RouterPanel: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Registrado, pero el usuario todavía no lo permitió en Configuración del Sistema: no es un error, pero tampoco está activo.
-            if loginItem.state == .requiresApproval {
-                Button(L("loginItem.needsApproval")) { loginItem.openLoginItemsSettings() }
-                    .buttonStyle(.link)
-                    .font(.caption)
-            }
-
-            // Solo ocupa una línea cuando realmente hay un mensaje; normalmente el footer es una única fila.
+        VStack(alignment: .leading, spacing: 2) {
+            // Solo aparece cuando realmente hay un mensaje.
             if let error = manager.lastError.map(ErrorMessages.text(for:)) ?? loginItem.lastError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(manager.lastError != nil ? .red : .orange)
-                    .lineLimit(2)
-                    .help(error)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Palette.warm)
+                    Text(error)
+                        .font(.system(size: 12))
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(error)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.warm.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
             }
 
-            controlRow
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .onAppear { loginItem.refresh() }
-    }
-
-    private var controlRow: some View {
-        // Espaciado explícito en lugar del valor por defecto del sistema, que puede cambiar entre versiones de macOS.
-        HStack(spacing: 10) {
-            BrandMark(size: 14)
-            Toggle(
+            SwitchRow(
+                symbol: "power",
+                title: L("loginItem.launchAtLogin"),
+                // Registrado, pero el usuario todavía no lo permitió en Configuración del Sistema: no es un error,
+                // pero tampoco está activo; el detalle lleva a esa página.
+                detail: loginItem.state == .requiresApproval ? L("loginItem.needsApproval") : nil,
+                onDetailTap: { loginItem.openLoginItemsSettings() },
                 isOn: Binding(
                     get: { loginItem.state.isOn },
-                    set: { _ in loginItem.toggle() }
+                    // Pendiente de aprobación: tocar el switch lleva a Configuración del Sistema en vez de
+                    // desregistrarlo y perder el registro pendiente.
+                    set: { _ in
+                        if loginItem.state == .requiresApproval {
+                            loginItem.openLoginItemsSettings()
+                        } else {
+                            loginItem.toggle()
+                        }
+                    }
                 )
-            ) {
-                Text(L("loginItem.launchAtLogin"))
-                    .font(.caption)
-            }
-            .toggleStyle(.checkbox)
-
-            Spacer()
-            Button {
-                manager.showsSystemProcesses.toggle()
-            } label: {
-                Image(systemName: manager.showsSystemProcesses ? "rectangle.compress.vertical" : "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 25, height: 21)
-                    .background(Color.primary.opacity(manager.showsSystemProcesses ? 0.14 : 0.06), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(manager.showsSystemProcesses ? Color.primary : Color.secondary)
+            )
+            SwitchRow(
+                symbol: "gearshape.2",
+                title: L("systemProcesses.title"),
+                isOn: $manager.showsSystemProcesses
+            )
             .help(L("systemProcesses.toggleHelp"))
 
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Image(systemName: "power")
-                    .frame(width: 25, height: 21)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
+            HStack {
+                Spacer(minLength: 0)
+                Button(L("app.quit")) { NSApplication.shared.terminate(nil) }
+                    .buttonStyle(QuietButtonStyle(compact: true))
+                    .keyboardShortcut("q")
+                    .help(L("app.quit") + " (⌘Q)")
             }
-            .buttonStyle(.plain)
-            .help(L("app.quit"))
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+        .onAppear { loginItem.refresh() }
     }
 }
 
@@ -156,7 +177,9 @@ private struct SystemOutputSection: View {
             RouteSelector(
                 devices: manager.outputDevices,
                 selectedUID: manager.defaultOutput?.uid,
-                includesAutomatic: false
+                includesAutomatic: false,
+                // La salida del sistema no es una ruta propia: su selección queda en gris.
+                accentsSelection: false
             ) { uid in
                 guard let uid,
                     let device = manager.outputDevices.first(where: { $0.uid == uid })
@@ -185,30 +208,20 @@ private struct AppRow: View {
                         .fontWeight(.medium)
                         .lineLimit(1)
                     if app.isPlaying {
-                        Circle().fill(.green).frame(width: 6, height: 6)
+                        Circle().fill(Palette.accent).frame(width: 6, height: 6)
                             .help(L("row.playing"))
                     }
                     if app.processCount > 1 {
-                        Text("\(app.processCount)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
+                        Badge(text: "\(app.processCount)")
                             .help(String(format: L("row.helperProcesses"), app.processCount))
                     }
                     if !app.isRunning {
-                        Text(L("row.notRunning"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
+                        Badge(text: L("row.notRunning"))
                     }
                     Spacer()
                     if let error = app.error {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Palette.warm)
                             .font(.caption)
                             .help(ErrorMessages.text(for: error))
                     } else if app.isOutputDeviceOffline {
@@ -238,6 +251,7 @@ private struct AppRow: View {
                 VolumeControl(
                     value: app.settings.volume,
                     isMuted: app.settings.muted,
+                    tinted: !app.settings.isPassthrough,
                     onChange: { manager.setVolume($0, forKey: app.key) },
                     onToggleMute: { manager.setMuted(!app.settings.muted, forKey: app.key) }
                 )

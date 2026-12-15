@@ -16,7 +16,8 @@ func point(_ x: CGFloat, _ y: CGFloat, scale: CGFloat, offsetX: CGFloat, offsetY
     NSPoint(x: offsetX + x * scale, y: offsetY + (469.99 - y) * scale)
 }
 
-func drawMark(in rect: NSRect, color: NSColor) {
+/// `lowerColor` pinta el lóbulo de abajo; en el ícono de la app es el acento, como la pupila cian de AlOnDisplay.
+func drawMark(in rect: NSRect, color: NSColor, lowerColor: NSColor? = nil) {
     let scale = min(rect.width / 552.84, rect.height / 469.99)
     let offsetX = rect.midX - 552.84 * scale / 2
     let offsetY = rect.midY - 469.99 * scale / 2
@@ -29,13 +30,16 @@ func drawMark(in rect: NSRect, color: NSColor) {
     shape.curve(to: p(138.21, 0), controlPoint1: p(5.94, 119.6), controlPoint2: p(65.55, 0))
     shape.curve(to: p(276.42, 235), controlPoint1: p(210.87, 0), controlPoint2: p(270.48, 119.6))
     shape.close()
-    shape.move(to: p(276.42, 234.99))
-    shape.line(to: p(552.84, 234.99))
-    shape.curve(to: p(414.63, 469.99), controlPoint1: p(546.9, 350.39), controlPoint2: p(487.29, 469.99))
-    shape.curve(to: p(276.42, 234.99), controlPoint1: p(341.97, 469.99), controlPoint2: p(282.36, 350.39))
-    shape.close()
     color.setFill()
     shape.fill()
+    let lower = NSBezierPath()
+    lower.move(to: p(276.42, 234.99))
+    lower.line(to: p(552.84, 234.99))
+    lower.curve(to: p(414.63, 469.99), controlPoint1: p(546.9, 350.39), controlPoint2: p(487.29, 469.99))
+    lower.curve(to: p(276.42, 234.99), controlPoint1: p(341.97, 469.99), controlPoint2: p(282.36, 350.39))
+    lower.close()
+    (lowerColor ?? color).setFill()
+    lower.fill()
 }
 
 func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor) throws {
@@ -61,18 +65,31 @@ func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor)
     NSColor.clear.setFill()
     NSRect(x: 0, y: 0, width: size, height: size).fill()
     if iconBackground {
-        let side = CGFloat(size) * 0.94
+        // Igual que el ícono de AlOnDisplay: cuadrado azul noche de 824/1024 sobre una sombra suave,
+        // con la marca blanca a la mitad del lado. Así las dos apps se ven de la misma familia.
+        let side = CGFloat(size) * 824 / 1024
         let inset = (CGFloat(size) - side) / 2
-        let background = NSBezierPath(
-            roundedRect: NSRect(x: inset, y: inset, width: side, height: side), xRadius: side * 0.22,
-            yRadius: side * 0.22)
-        NSColor(calibratedRed: 0.105, green: 0.112, blue: 0.128, alpha: 1).setFill()
-        background.fill()
+        let tile = NSRect(x: inset, y: inset, width: side, height: side)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+        shadow.shadowOffset = NSSize(width: 0, height: -side * 0.012)
+        shadow.shadowBlurRadius = side * 0.03
+        shadow.set()
+        NSColor(srgbRed: 0.043, green: 0.071, blue: 0.125, alpha: 1).setFill()
+        NSBezierPath(roundedRect: tile, xRadius: side * 0.225, yRadius: side * 0.225).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let markSide = side * 0.52
+        drawMark(
+            in: NSRect(
+                x: (CGFloat(size) - markSide) / 2, y: (CGFloat(size) - markSide) / 2, width: markSide, height: markSide),
+            color: markColor, lowerColor: NSColor(srgbRed: 0.72, green: 0.60, blue: 1.00, alpha: 1))
+    } else {
+        let side = CGFloat(size) * 0.92
+        drawMark(
+            in: NSRect(x: (CGFloat(size) - side) / 2, y: (CGFloat(size) - side) / 2, width: side, height: side),
+            color: markColor)
     }
-    let side = CGFloat(size) * (iconBackground ? 0.62 : 0.92)
-    drawMark(
-        in: NSRect(x: (CGFloat(size) - side) / 2, y: (CGFloat(size) - side) / 2, width: side, height: side),
-        color: markColor)
     context.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()
     guard let data = bitmap.representation(using: .png, properties: [:]) else {
@@ -83,5 +100,4 @@ func render(_ name: String, size: Int, iconBackground: Bool, markColor: NSColor)
 
 try render("mark-negative.png", size: 128, iconBackground: false, markColor: .black)
 try render("mark-positive.png", size: 128, iconBackground: false, markColor: NSColor(calibratedWhite: 0.949, alpha: 1))
-try render(
-    "AlSound-icon-1024.png", size: 1024, iconBackground: true, markColor: NSColor(calibratedWhite: 0.949, alpha: 1))
+try render("AlSound-icon-1024.png", size: 1024, iconBackground: true, markColor: .white)

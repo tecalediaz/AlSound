@@ -28,3 +28,11 @@
 "volume.mute" = "靜音";
 "volume.unmute" = "取消靜音";
 "volume.label" = "音量";
+
+/* Header */
+"header.routedOne" = "1 個 App 使用自訂路由 · 系統：%@";
+"header.routed" = "%d 個 App 使用自訂路由 · 系統：%@";
+"header.idle" = "全部經由 %@ 播放";
+"header.idleNoDevice" = "全部跟隨系統";
+"menuBar.active" = "AlSound，路由使用中";
+"systemProcesses.title" = "系統程序";

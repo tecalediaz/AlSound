@@ -28,3 +28,11 @@
 "volume.mute" = "Mute";
 "volume.unmute" = "Unmute";
 "volume.label" = "Volume";
+
+/* Header */
+"header.routedOne" = "1 app with its own route · system: %@";
+"header.routed" = "%d apps with their own route · system: %@";
+"header.idle" = "Everything plays through %@";
+"header.idleNoDevice" = "Everything follows the system";
+"menuBar.active" = "AlSound, routes active";
+"systemProcesses.title" = "System processes";

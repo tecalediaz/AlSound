@@ -21,3 +21,10 @@
 "volume.mute" = "Silenciar";
 "volume.unmute" = "Quitar silencio";
 "volume.label" = "Volumen";
+
+"header.routedOne" = "1 app con ruta propia · sistema: %@";
+"header.routed" = "%d apps con ruta propia · sistema: %@";
+"header.idle" = "Todo sale por %@";
+"header.idleNoDevice" = "Todo sale por el sistema";
+"menuBar.active" = "AlSound, con rutas activas";
+"systemProcesses.title" = "Procesos del sistema";

@@ -8,6 +8,8 @@ struct VolumeControl: View {
     let value: Float
     /// Pasar nil indica que este control no tiene función de silencio.
     var isMuted: Bool?
+    /// Con el acento cuando la app tiene una ruta propia; gris cuando sigue al sistema sin cambios.
+    var tinted = false
     let onChange: (Float) -> Void
     var onToggleMute: (() -> Void)?
 
@@ -24,7 +26,7 @@ struct VolumeControl: View {
                         .frame(width: 14)
                 }
                 .buttonStyle(.borderless)
-                .foregroundStyle(isMuted ? Color.red : Color.secondary)
+                .foregroundStyle(isMuted ? Palette.warm : Color.secondary)
                 .help(L(isMuted ? "volume.unmute" : "volume.mute"))
                 .accessibilityLabel(L(isMuted ? "volume.unmute" : "volume.mute"))
             }
@@ -35,11 +37,12 @@ struct VolumeControl: View {
                 step: Self.step
             )
             .controlSize(.small)
+            .tint(tinted ? Palette.accent : Color.secondary)
             .accessibilityLabel(L("volume.label"))
 
             Text("\(percent)%")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(isMuted == true ? .secondary : .primary)
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(isMuted == true ? Color.secondary : (tinted ? Palette.accentText : Color.primary))
                 .frame(width: 44, alignment: .trailing)
         }
     }
